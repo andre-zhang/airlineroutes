@@ -53,7 +53,10 @@ interface Props {
   color: string;
   units: Units;
   selectedId?: string | null;
+  /** Airport whose routes are highlighted (others dimmed). */
+  focusAirport?: string | null;
   highlightAirports?: string[];
+  onBackgroundClick?: () => void;
   onSelectRoute?: (id: string) => void;
   onAirportClick?: (iata: string) => void;
   /** Change this value to trigger re-fitting the view to the routes. */
@@ -64,7 +67,7 @@ interface Props {
 const MIN_K = 1;
 const MAX_K = 40;
 
-export function RouteMap({ db, routes, hubs, color, units, selectedId, highlightAirports, onSelectRoute, onAirportClick, fitKey, className }: Props) {
+export function RouteMap({ db, routes, hubs, color, units, selectedId, focusAirport, highlightAirports, onSelectRoute, onAirportClick, onBackgroundClick, fitKey, className }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const zoomRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
@@ -232,22 +235,13 @@ export function RouteMap({ db, routes, hubs, color, units, selectedId, highlight
   const hubSet = new Set(hubs);
   const hl = new Set(highlightAirports || []);
   const selectedPair = selectedId ? pairs.find((p) => p.routes.some((r) => r.route.id === selectedId))?.key : undefined;
-  // Greedy label placement in screen space: hubs and busiest airports first, skip overlaps.
-  const labelled = new Set<string>();
-  if (projection) {
-    const boxes: [number, number, number, number][] = [];
-    const order = [...airports].sort(
-      (x, y) => Number(hubSet.has(y.a.iata)) - Number(hubSet.has(x.a.iata)) || Number(hl.has(y.a.iata)) - Number(hl.has(x.a.iata)) || y.weekly - x.weekly,
-    );
-    for (const { a } of order) {
-      const xy = projection([a.lon, a.lat]);
-      if (!xy) continue;
-      const [sx, sy] = t.apply(xy);
-      const box: [number, number, number, number] = [sx - 4, sy - 16, sx + 30, sy + 4];
-      if (boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
-      boxes.push(box);
-      labelled.add(a.iata);
-    }
+  // Labels only for the hovered, focused or highlighted airport.
+  const hoverCode = hover?.airport?.iata;
+  const labelled = new Set<string>([...(hoverCode ? [hoverCode] : []), ...(focusAirport ? [focusAirport] : []), ...hl]);
+  const linked = new Set<string>();
+  if (focusAirport) {
+    linked.add(focusAirport);
+    for (const p of pairs) if (p.a.iata === focusAirport || p.b.iata === focusAirport) linked.add(p.a.iata === focusAirport ? p.b.iata : p.a.iata);
   }
 
   const onMove = (e: React.MouseEvent, data: { pair?: Pair; airport?: Airport }) => {
@@ -259,20 +253,25 @@ export function RouteMap({ db, routes, hubs, color, units, selectedId, highlight
     <div className={`map ${className || ''}`} ref={wrap} onMouseLeave={() => setHover(null)}>
       <svg ref={svgRef} width={size.w} height={size.h} role="img" aria-label="Route map">
         <g transform={t.toString()}>
-          <path d={sphereD} className="sphere" />
-          <path d={gratD} className="graticule" />
-          <path d={landD} className="land" />
+          <g className="background" onClick={() => onBackgroundClick?.()}>
+            <path d={sphereD} className="sphere" />
+            <path d={gratD} className="graticule" />
+            <path d={landD} className="land" />
+          </g>
           <path d={bordersD} className="borders" />
           {arcs.map(({ p, d }) => {
             const sel = p.key === selectedPair;
+            const touches = focusAirport ? p.a.iata === focusAirport || p.b.iata === focusAirport : false;
+            const cls = focusAirport ? (touches ? ' focus' : ' dim') : '';
             return (
-              <g key={p.key} className={`arc${sel ? ' selected' : ''}`}>
+              <g key={p.key} className={`arc${sel ? ' selected' : ''}${cls}`} data-pair={p.key}>
                 <path d={d} className="arc-line" stroke={color} strokeWidth={sel ? strokeFor(p) + 1.5 : strokeFor(p)} />
                 <path
                   d={d}
                   className="arc-hit"
                   data-pair={p.key}
                   onMouseMove={(e) => onMove(e, { pair: p })}
+                  onMouseLeave={() => setHover(null)}
                   onClick={() => onSelectRoute?.(p.routes[0].route.id)}
                 />
               </g>
@@ -287,10 +286,14 @@ export function RouteMap({ db, routes, hubs, color, units, selectedId, highlight
               return (
                 <g
                   key={a.iata}
-                  className={`ap${hub ? ' hub' : ''}${hl.has(a.iata) ? ' hl' : ''}`}
+                  className={`ap${hub ? ' hub' : ''}${hl.has(a.iata) || a.iata === focusAirport ? ' hl' : ''}${focusAirport && !linked.has(a.iata) ? ' dim' : ''}`}
                   transform={`translate(${xy[0]},${xy[1]})`}
                   onMouseMove={(e) => onMove(e, { airport: a })}
-                  onClick={() => onAirportClick?.(a.iata)}
+                  onMouseLeave={() => setHover(null)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onAirportClick?.(a.iata);
+                  }}
                   data-iata={a.iata}
                 >
                   <circle r={r} />

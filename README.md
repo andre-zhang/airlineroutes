@@ -28,18 +28,20 @@ Each airline lives at `/<slug>`; `/<slug>/view` is the network view.
 
 The API runs as a serverless function (`api/index.js`), and `vercel.json` routes `/api/*` to it and every other path to the app. Vercel has no writable disk, so set `DATABASE_URL` (Neon) in the project's environment variables. `/api/health` reports whether storage is reachable.
 
-## Adding routes quickly
+## Adding routes
 
 - Routes are two-way: `LHR–JFK` covers both directions with the same schedule.
-- **Quick add bar**: the origin stays put (defaults to the main hub). Type a destination and press Enter to add it. Press Tab instead to set frequency/aircraft first. Click an airport on the map to make it the origin.
-- **Bulk add**: one route per line, e.g. `LHR JFK 3/d 77W`, `LHR-CDG 10/w A320neo`, `London Heathrow > Tokyo Haneda daily 789`. A line with just `DXB` flies from the main hub.
-- **Batch edit**: tick routes in the table to set aircraft or frequency, or delete them together.
+- Quick add bar: the origin remembers the last one you used. Type a destination and press Enter to add it; press Tab instead to set frequency/aircraft first.
+- A new or clicked route opens in the side panel (drag its left edge to resize). Each flight gets its own aircraft, with "Apply to all".
+- Seasonal extra flights are set per route in the panel, using the seasons from the Seasons tab.
+- Click a city on the map to highlight its routes; click it again or the map background to clear.
+- Batch edit: tick routes in the table to set aircraft or frequency, or delete them together.
 - Undo/redo: Ctrl+Z / Ctrl+Shift+Z.
 
 ## Tests
 
 ```
-npm test           # unit tests (search, geo, schedule, bulk parser, storage)
+npm test           # unit tests (search, geo, schedule, storage)
                    # set TEST_DATABASE_URL to also test the Postgres store
 npm run e2e        # builds, then drives the app in Chromium via Playwright
 ```

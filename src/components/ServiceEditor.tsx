@@ -104,27 +104,36 @@ export function ServiceEditor<T extends Service>({
   onChange: (s: T) => void;
 }) {
   const [applyId, setApplyId] = useState(() => service.runs.find(Boolean) || fleet[0] || '');
-  const label = service.per === 'day' ? 'Daily run' : 'Weekly flight';
+  const label = service.per === 'day' ? 'Daily flight' : 'Weekly flight';
+  const allSame = service.runs.every((r) => r === service.runs[0]);
   return (
     <div className="service">
-      <div className="service-head">
+      <div className="field-row">
+        <span className="field-label">Flights</span>
         <FrequencyInput
           count={service.count}
           per={service.per}
           onChange={(count, per) => onChange({ ...resizeService(service, count), per })}
         />
-        <span className="apply-all">
-          <AircraftSelect fleet={fleet} value={applyId} onChange={setApplyId} km={km} allowEmpty emptyLabel="(none)" aria-label="Aircraft for all runs" />
-          <button type="button" onClick={() => onChange({ ...service, runs: service.runs.map(() => applyId) })}>
-            Apply to all runs
-          </button>
-        </span>
       </div>
-      <div className="runs">
+      {service.count > 1 && (
+        <div className="field-row apply-all">
+          <span className="field-label">All flights</span>
+          <AircraftSelect fleet={fleet} value={applyId} onChange={setApplyId} km={km} allowEmpty emptyLabel="(none)" aria-label="Aircraft for all flights" />
+          <button
+            type="button"
+            disabled={allSame && service.runs[0] === applyId}
+            onClick={() => onChange({ ...service, runs: service.runs.map(() => applyId) })}
+          >
+            Apply to all
+          </button>
+        </div>
+      )}
+      <ol className="runs">
         {service.runs.map((id, i) => (
-          <label key={i} className="run">
-            <span className="muted">
-              {label} {i + 1}
+          <li key={i} className="field-row run">
+            <span className="field-label">
+              {service.count > 1 ? `${label} ${i + 1}` : 'Aircraft'}
             </span>
             <AircraftSelect
               fleet={fleet}
@@ -133,9 +142,9 @@ export function ServiceEditor<T extends Service>({
               aria-label={`${label} ${i + 1} aircraft`}
               onChange={(v) => onChange({ ...service, runs: service.runs.map((r, j) => (j === i ? v : r)) })}
             />
-          </label>
+          </li>
         ))}
-      </div>
+      </ol>
     </div>
   );
 }

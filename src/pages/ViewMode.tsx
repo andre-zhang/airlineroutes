@@ -23,6 +23,7 @@ const EMPTY: Filters = { month: 0, origins: [], dests: [], aircraft: [], hauls: 
 export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
   const [f, setF] = useState<Filters>(EMPTY);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [focus, setFocus] = useState<string | null>(null);
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setF((x) => ({ ...x, [k]: v }));
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
@@ -175,11 +176,23 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
             setSelectedId(id);
             requestAnimationFrame(() => document.getElementById(`vr-${id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
           }}
-          onAirportClick={(iata) => set('origins', toggle(f.origins, iata))}
+          focusAirport={focus}
+          onAirportClick={(iata) => setFocus((x) => (x === iata ? null : iata))}
+          onBackgroundClick={() => setFocus(null)}
           fitKey={fitKey}
           className="map-view"
         />
         <div className="view-list">
+          {focus && (
+            <p className="focus-line">
+              <span className="chip">
+                Routes from <b className="mono">{focus}</b> {db.byCode.get(focus)?.city}
+                <button className="link" aria-label="Clear airport" onClick={() => setFocus(null)}>
+                  ×
+                </button>
+              </span>
+            </p>
+          )}
           {shown.length === 0 ? (
             <p className="muted empty">{airline.routes.length ? 'No routes match.' : 'No routes yet.'}</p>
           ) : (
@@ -196,7 +209,8 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
                 </tr>
               </thead>
               <tbody>
-                {[...shown]
+                {shown
+                  .filter(({ route }) => !focus || route.from === focus || route.to === focus)
                   .sort((a, b) => a.route.from.localeCompare(b.route.from) || a.route.to.localeCompare(b.route.to))
                   .map(({ route, stats, services }) => {
                     const mix = aircraftMix({ count: 0, per: 'day', runs: services.flatMap((s) => s.runs) });

@@ -109,33 +109,3 @@ export function aircraftLabel(id: string | undefined | null): string {
   if (!a) return '';
   return a.manufacturer === 'Boeing' ? `B${a.model}` : a.model;
 }
-
-/** Match free text against an aircraft: model, ICAO code, id, or loose forms like "77W", "789", "a359". */
-export function matchAircraft(query: string, pool: AircraftType[] = AIRCRAFT): AircraftType | undefined {
-  const q = query.trim().toLowerCase().replace(/[\s-]/g, '');
-  if (!q) return undefined;
-  const norm = (s: string) => s.toLowerCase().replace(/[\s-]/g, '');
-  const iataLike: Record<string, string> = {
-    '77w': 'b777-300er', '772': 'b777-200er', '77l': 'b777-200lr', '788': 'b787-8', '789': 'b787-9',
-    '78x': 'b787-10', '781': 'b787-10', '763': 'b767-300er', '764': 'b767-400er', '744': 'b747-400',
-    '748': 'b747-8', '74h': 'b747-8', '738': 'b737-800', '73h': 'b737-800', '739': 'b737-900er', '73g': 'b737-700',
-    '7m8': 'b737-max8', '7m9': 'b737-max9', '7m7': 'b737-max7', '752': 'b757-200', '753': 'b757-300', '717': 'b717',
-    '359': 'a350-900', '351': 'a350-1000', '388': 'a380', '332': 'a330-200', '333': 'a330-300', '339': 'a330-900',
-    '338': 'a330-800', '343': 'a340-300', '346': 'a340-600', '319': 'a319', '320': 'a320', '321': 'a321',
-    '32n': 'a320neo', '32q': 'a321neo', '31n': 'a319neo', '221': 'a220-100', '223': 'a220-300',
-    'e70': 'e170', 'e75': 'e175', 'e90': 'e190', 'e95': 'e195', '290': 'e190-e2', '295': 'e195-e2',
-    'cr2': 'crj200', 'cr7': 'crj700', 'cr9': 'crj900', 'crk': 'crj1000', 'dh4': 'dash8-400', 'q400': 'dash8-400',
-    'dh8': 'dash8-400', 'dh3': 'dash8-300', 'dh1': 'dash8-100', 'dh2': 'dash8-200', 'dht': 'dhc6', 'erj': 'erj145',
-    'er4': 'erj145', 'er3': 'erj135', 'arj': 'arj21', '919': 'c919',
-  };
-  const exact = pool.find((a) => a.id === q || norm(a.model) === q || norm(`${a.manufacturer}${a.model}`) === q || `b${norm(a.model)}` === q);
-  if (exact) return exact;
-  if (iataLike[q]) {
-    const hit = pool.find((a) => a.id === iataLike[q]);
-    if (hit) return hit;
-  }
-  const icao = pool.filter((a) => a.icao.toLowerCase() === q);
-  if (icao.length) return icao[0];
-  const loose = pool.filter((a) => norm(a.model).includes(q) || a.id.replace(/-/g, '').includes(q));
-  return loose.length === 1 ? loose[0] : undefined;
-}

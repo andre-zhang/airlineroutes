@@ -1,6 +1,5 @@
-import { aircraftById, matchAircraft, AIRCRAFT, type AircraftType } from './aircraft';
-import type { AirportDb, Airport } from './airports';
-import { resolveAirport } from './airports';
+import { aircraftById, AIRCRAFT, type AircraftType } from './aircraft';
+import type { AirportDb } from './airports';
 import { blockMinutes, distanceKm, DEFAULT_CRUISE_KMH } from './geo';
 import type { Airline, Per, Route, Season, Service } from './types';
 
@@ -109,100 +108,6 @@ export function dedupeRoutes(routes: Route[]): Route[] {
 
 export function pairKey(from: string, to: string): string {
   return from < to ? `${from}-${to}` : `${to}-${from}`;
-}
-
-// ---- Bulk entry ---------------------------------------------------------
-
-export interface ParsedLine {
-  line: number;
-  text: string;
-  from?: Airport;
-  to?: Airport;
-  count: number;
-  per: Per;
-  aircraft: string;
-  error?: string;
-}
-
-/**
- * One route per line. Examples:
- *   LHR JFK 3/d 77W
- *   LHR-JFK 10/w A350-900
- *   LHR JFK            (defaults: 1/day, default aircraft)
- *   LHR > Paris CDG 2/day
- * Airports may be IATA codes or names when separated by "-", ">", "→" or ",".
- */
-export function parseBulk(
-  text: string,
-  db: AirportDb,
-  opts: { fleet: string[]; defaultAircraft: string; defaultOrigin?: string },
-): ParsedLine[] {
-  const pool = opts.fleet.map((id) => aircraftById(id)).filter((a): a is AircraftType => !!a);
-  const out: ParsedLine[] = [];
-  text.split(/\r?\n/).forEach((raw, i) => {
-    const textLine = raw.trim();
-    if (!textLine || textLine.startsWith('#')) return;
-    const res: ParsedLine = { line: i + 1, text: textLine, count: 1, per: 'day', aircraft: opts.defaultAircraft };
-    let rest = textLine;
-
-    // frequency: "3/d", "3/day", "10/w", "10/wk", "10/week", "3x daily", "daily", "weekly"
-    const freq = rest.match(/(?:^|\s)(\d{1,2})\s*(?:\/|x|×)\s*(d|day|daily|w|wk|week|weekly)\b/i);
-    if (freq) {
-      res.count = clampCount(Number(freq[1]));
-      res.per = freq[2].toLowerCase().startsWith('d') ? 'day' : 'week';
-      rest = rest.replace(freq[0], ' ');
-    } else {
-      const word = rest.match(/(?:^|\s)(daily|weekly)\b/i);
-      if (word) {
-        res.per = word[1].toLowerCase() === 'daily' ? 'day' : 'week';
-        rest = rest.replace(word[0], ' ');
-      }
-    }
-
-    let parts: string[];
-    rest = rest.trim().replace(/^([A-Za-z]{3})-([A-Za-z]{3})\b/, '$1 > $2'); // "LHR-JFK"
-    if (/[>→⇄,]|\s-\s/.test(rest)) {
-      parts = rest.split(/\s*(?:>|→|⇄|,|\s-\s)\s*/).map((p) => p.trim()).filter(Boolean);
-      // The last segment may contain the aircraft after the destination: "JFK 77W"
-      if (parts.length === 2) {
-        const tail = parts[1].split(/\s+/);
-        if (tail.length > 1) {
-          const ac = matchAircraft(tail[tail.length - 1], pool) || matchAircraft(tail[tail.length - 1]);
-          if (ac) {
-            parts[1] = tail.slice(0, -1).join(' ');
-            parts.push(tail[tail.length - 1]);
-          }
-        }
-      }
-    } else {
-      parts = rest.split(/\s+/).filter(Boolean);
-    }
-
-    let [fromT, toT, ...acT] = parts;
-    if (parts.length === 1 && opts.defaultOrigin) {
-      toT = fromT;
-      fromT = opts.defaultOrigin;
-    }
-    if (!fromT || !toT) {
-      res.error = 'Need an origin and a destination';
-      out.push(res);
-      return;
-    }
-    res.from = resolveAirport(db, fromT);
-    res.to = resolveAirport(db, toT);
-    if (acT.length) {
-      const q = acT.join(' ');
-      const ac = matchAircraft(q, pool) || matchAircraft(q);
-      if (!ac) res.error = `Unknown aircraft "${q}"`;
-      else if (!opts.fleet.includes(ac.id)) res.error = `${ac.model} is not in the fleet`;
-      else res.aircraft = ac.id;
-    }
-    if (!res.from) res.error = `Unknown airport "${fromT}"`;
-    else if (!res.to) res.error = `Unknown airport "${toT}"`;
-    else if (res.from.iata === res.to.iata) res.error = 'Origin and destination are the same';
-    out.push(res);
-  });
-  return out;
 }
 
 export function newRoute(from: string, to: string, service: Service): Route {

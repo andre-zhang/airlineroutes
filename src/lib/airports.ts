@@ -55,6 +55,7 @@ const fold = (s: string) =>
   s
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
+    .replace(/['’`]/g, '')
     .toLowerCase();
 
 const index = new WeakMap<Airport, string>();
@@ -109,13 +110,4 @@ export function searchAirports(db: AirportDb, query: string, limit = 8): Airport
 
 function escapeRe(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/** Resolve a single token (e.g. from bulk paste) to an airport: exact IATA, else best search hit. */
-export function resolveAirport(db: AirportDb, text: string): Airport | undefined {
-  const t = text.trim();
-  if (!t) return undefined;
-  const exact = db.byCode.get(t.toUpperCase());
-  if (exact) return exact;
-  return searchAirports(db, t, 1)[0];
 }
