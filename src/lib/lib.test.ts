@@ -1,0 +1,234 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { buildDb, searchAirports, resolveAirport } from './airports';
+import { AIRCRAFT, matchAircraft } from './aircraft';
+import { blockMinutes, distanceKm, formatDuration, convert, haul } from './geo';
+import {
+  parseBulk, resizeService, makeService, weeklyFlights, weeklySeats, formatMonths, servicesFor,
+  clearAircraft, countAircraftUse, routeStats, newRoute, clampCount, countSeasonUse,
+} from './schedule';
+import type { Airline } from './types';
+
+const db = buildDb(JSON.parse(readFileSync('public/airports.json', 'utf8')));
+
+describe('airport data', () => {
+  it('has the major airports with coordinates', () => {
+    expect(db.list.length).toBeGreaterThan(4000);
+    for (const c of ['LHR', 'JFK', 'HND', 'SYD', 'DXB', 'SIN', 'GRU', 'JNB', 'YVR', 'PKX', 'AKL']) {
+      const a = db.byCode.get(c)!;
+      expect(a, c).toBeTruthy();
+      expect(Math.abs(a.lat)).toBeLessThanOrEqual(90);
+      expect(Math.abs(a.lon)).toBeLessThanOrEqual(180);
+    }
+  });
+  it('has unique codes', () => {
+    expect(db.byCode.size).toBe(db.list.length);
+  });
+});
+
+describe('searchAirports', () => {
+  const top = (q: string) => searchAirports(db, q)[0]?.iata;
+  it('finds by IATA code', () => {
+    expect(top('lhr')).toBe('LHR');
+    expect(top('JFK')).toBe('JFK');
+    expect(top('  sfo ')).toBe('SFO');
+  });
+  it('finds by city', () => {
+    const london = searchAirports(db, 'london').map((a) => a.iata);
+    expect(london).toContain('LHR');
+    expect(london).toContain('LGW');
+    expect(london.slice(0, 2)).toContain('LHR');
+    expect(top('tokyo')).toMatch(/HND|NRT/);
+  });
+  it('finds by airport name', () => {
+    expect(top('heathrow')).toBe('LHR');
+    expect(top('changi')).toBe('SIN');
+    expect(top('kennedy')).toBe('JFK');
+  });
+  it('accepts combinations', () => {
+    expect(top('london gatwick')).toBe('LGW');
+    expect(top('new york lga')).toBe('LGA');
+    expect(top('paris cdg')).toBe('CDG');
+    expect(top('tokyo narita')).toBe('NRT');
+    expect(top('São Paulo')).toBe('GRU');
+    expect(top('sao paulo congonhas')).toBe('CGH');
+  });
+  it('returns nothing for empty or junk input', () => {
+    expect(searchAirports(db, '')).toEqual([]);
+    expect(searchAirports(db, '   ')).toEqual([]);
+    expect(searchAirports(db, 'zzzzqqq')).toEqual([]);
+    expect(searchAirports(db, '(((')).toEqual([]);
+    expect(() => searchAirports(db, '.*+?[')).not.toThrow();
+  });
+  it('resolveAirport prefers exact code', () => {
+    expect(resolveAirport(db, 'cdg')?.iata).toBe('CDG');
+    expect(resolveAirport(db, 'Heathrow')?.iata).toBe('LHR');
+    expect(resolveAirport(db, '')).toBeUndefined();
+  });
+});
+
+describe('geo', () => {
+  it('computes great circle distances', () => {
+    const lhr = db.byCode.get('LHR')!;
+    const jfk = db.byCode.get('JFK')!;
+    const d = distanceKm(lhr.lat, lhr.lon, jfk.lat, jfk.lon);
+    expect(d).toBeGreaterThan(5500);
+    expect(d).toBeLessThan(5600);
+    expect(distanceKm(0, 0, 0, 0)).toBe(0);
+    // antipodal-ish doesn't NaN
+    expect(distanceKm(0, 0, 0, 180)).toBeCloseTo(Math.PI * 6371.0088, 0);
+  });
+  it('estimates plausible block times', () => {
+    // LHR-JFK is scheduled ~7h-8h westbound; we expect roughly 7h
+    const m = blockMinutes(5555, 892);
+    expect(m).toBeGreaterThan(6 * 60 + 30);
+    expect(m).toBeLessThan(8 * 60);
+    expect(blockMinutes(0)).toBe(0);
+    expect(formatDuration(425)).toBe('7h 05m');
+    expect(formatDuration(45)).toBe('45m');
+    expect(formatDuration(0)).toBe('–');
+  });
+  it('converts units', () => {
+    expect(convert(1000, 'mi')).toBeCloseTo(621.371, 2);
+    expect(convert(1000, 'nm')).toBeCloseTo(539.957, 2);
+    expect(haul(800)).toBe('short');
+    expect(haul(3000)).toBe('medium');
+    expect(haul(9000)).toBe('long');
+    expect(haul(15000)).toBe('ultra');
+  });
+});
+
+describe('aircraft', () => {
+  it('covers the requested manufacturers', () => {
+    const m = new Set(AIRCRAFT.map((a) => a.manufacturer));
+    for (const x of ['Boeing', 'Airbus', 'Embraer', 'COMAC', 'Mitsubishi', 'De Havilland Canada']) expect(m.has(x)).toBe(true);
+    expect(new Set(AIRCRAFT.map((a) => a.id)).size).toBe(AIRCRAFT.length);
+  });
+  it('matches loose aircraft codes', () => {
+    expect(matchAircraft('77W')?.id).toBe('b777-300er');
+    expect(matchAircraft('789')?.id).toBe('b787-9');
+    expect(matchAircraft('A359')?.id).toBe('a350-900');
+    expect(matchAircraft('A350-900')?.id).toBe('a350-900');
+    expect(matchAircraft('a320neo')?.id).toBe('a320neo');
+    expect(matchAircraft('737 MAX 8')?.id).toBe('b737-max8');
+    expect(matchAircraft('Q400')?.id).toBe('dash8-400');
+    expect(matchAircraft('E195-E2')?.id).toBe('e195-e2');
+    expect(matchAircraft('C919')?.id).toBe('c919');
+    expect(matchAircraft('nonsense')).toBeUndefined();
+    expect(matchAircraft('')).toBeUndefined();
+  });
+  it('restricts to a pool when given', () => {
+    const pool = AIRCRAFT.filter((a) => a.id === 'a321lr');
+    expect(matchAircraft('A21N', pool)?.id).toBe('a321lr');
+  });
+});
+
+describe('services', () => {
+  it('resizes keeping assignments', () => {
+    let s = makeService(2, 'day', 'a320');
+    s = { ...s, runs: ['a320', 'a321'] };
+    const bigger = resizeService(s, 4);
+    expect(bigger.runs).toEqual(['a320', 'a321', 'a321', 'a321']);
+    expect(bigger.count).toBe(4);
+    const smaller = resizeService(bigger, 1);
+    expect(smaller.runs).toEqual(['a320']);
+    expect(resizeService(s, 0).count).toBe(1);
+    expect(resizeService(s, NaN).count).toBe(1);
+    expect(resizeService(s, 1000).count).toBe(99);
+    expect(clampCount(2.6)).toBe(3);
+  });
+  it('computes weekly flights and seats', () => {
+    expect(weeklyFlights(makeService(3, 'day'))).toBe(21);
+    expect(weeklyFlights(makeService(5, 'week'))).toBe(5);
+    expect(weeklySeats(makeService(2, 'day', 'a320'))).toBe(2 * 150 * 7);
+    expect(weeklySeats(makeService(2, 'week', ''))).toBe(0);
+  });
+});
+
+describe('seasons', () => {
+  it('formats month ranges including wrap-around', () => {
+    expect(formatMonths([6, 7, 8])).toBe('Jun–Aug');
+    expect(formatMonths([12, 1])).toBe('Dec–Jan');
+    expect(formatMonths([1, 2, 3, 12])).toBe('Dec–Mar');
+    expect(formatMonths([1, 3, 5])).toBe('Jan, Mar, May');
+    expect(formatMonths([])).toBe('—');
+    expect(formatMonths([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])).toBe('All year');
+    expect(formatMonths([11, 12, 1, 2, 6])).toBe('Jun, Nov–Feb');
+  });
+  it('includes supplements only in active months', () => {
+    const r = newRoute('LHR', 'JFK', makeService(1, 'day', 'a350-900'));
+    r.supplements.push({ id: 's', seasonId: 'summer', ...makeService(1, 'day', 'a350-900') });
+    const seasons = [{ id: 'summer', name: 'Summer', months: [6, 7, 8] }];
+    expect(servicesFor(r, seasons, 7)).toHaveLength(2);
+    expect(servicesFor(r, seasons, 1)).toHaveLength(1);
+    expect(servicesFor(r, seasons, 0)).toHaveLength(1);
+    expect(servicesFor(r, [], 7)).toHaveLength(1);
+  });
+});
+
+describe('route stats', () => {
+  it('flags aircraft that lack range', () => {
+    const r = newRoute('LHR', 'SIN', makeService(2, 'day', 'a320'));
+    const st = routeStats(r, db)!;
+    expect(st.km).toBeGreaterThan(10000);
+    expect(st.outOfRange.map((a) => a.id)).toEqual(['a320']);
+    expect(routeStats(newRoute('XXX', 'LHR', makeService(1, 'day')), db)).toBeNull();
+  });
+});
+
+describe('fleet bookkeeping', () => {
+  const airline = (): Airline => ({
+    slug: 'x', name: 'X', iata: '', icao: '', callsign: '', country: '', headquarters: '', hubs: [], color: '#000',
+    units: 'km', fleet: ['a320', 'a321'], seasons: [{ id: 'summer', name: 'S', months: [7] }],
+    routes: [
+      { ...newRoute('LHR', 'CDG', { count: 2, per: 'day', runs: ['a320', 'a321'] }),
+        supplements: [{ id: 'q', seasonId: 'summer', count: 1, per: 'day', runs: ['a320'] }] },
+    ],
+  });
+  it('counts and clears aircraft usage', () => {
+    const a = airline();
+    expect(countAircraftUse(a, 'a320')).toBe(2);
+    const { airline: b, cleared } = clearAircraft(a, 'a320');
+    expect(cleared).toBe(2);
+    expect(b.routes[0].base.runs).toEqual(['', 'a321']);
+    expect(b.routes[0].supplements[0].runs).toEqual(['']);
+    expect(a.routes[0].base.runs).toEqual(['a320', 'a321']); // not mutated
+    expect(countSeasonUse(a, 'summer')).toBe(1);
+  });
+});
+
+describe('parseBulk', () => {
+  const fleet = ['a320', 'b777-300er', 'a350-900'];
+  const parse = (t: string, extra = {}) => parseBulk(t, db, { fleet, defaultAircraft: 'a320', ...extra });
+  it('parses codes, frequency and aircraft', () => {
+    const [r] = parse('LHR JFK 3/d 77W');
+    expect(r.error).toBeUndefined();
+    expect([r.from?.iata, r.to?.iata, r.count, r.per, r.aircraft]).toEqual(['LHR', 'JFK', 3, 'day', 'b777-300er']);
+  });
+  it('accepts dashes, arrows and names', () => {
+    const rows = parse('LHR-JFK 10/w A359\nLondon Heathrow > Paris CDG 2/day A320\nlhr → dxb\nLHR, Tokyo Haneda, 1/d, 77W');
+    expect(rows.map((r) => r.error)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(rows.map((r) => `${r.from?.iata}-${r.to?.iata}`)).toEqual(['LHR-JFK', 'LHR-CDG', 'LHR-DXB', 'LHR-HND']);
+    expect([rows[0].count, rows[0].per, rows[0].aircraft]).toEqual([10, 'week', 'a350-900']);
+    expect([rows[1].count, rows[1].aircraft]).toEqual([2, 'a320']);
+    expect([rows[2].count, rows[2].per, rows[2].aircraft]).toEqual([1, 'day', 'a320']);
+    expect(rows[3].aircraft).toBe('b777-300er');
+  });
+  it('accepts frequency words', () => {
+    expect(parse('LHR CDG daily')[0].per).toBe('day');
+    expect(parse('LHR CDG 4x weekly')[0]).toMatchObject({ count: 4, per: 'week' });
+  });
+  it('reports errors per line and skips blanks and comments', () => {
+    const rows = parse('\n# comment\nLHR\nLHR QQQ\nLHR LHR\nLHR JFK 1/d 789\nLHR JFK 1/d blimp');
+    expect(rows.map((r) => r.line)).toEqual([3, 4, 5, 6, 7]);
+    expect(rows[0].error).toMatch(/origin and a destination/);
+    expect(rows[1].error).toMatch(/Unknown airport/);
+    expect(rows[2].error).toMatch(/same/);
+    expect(rows[3].error).toMatch(/not in the fleet/);
+    expect(rows[4].error).toMatch(/Unknown aircraft/);
+  });
+  it('uses the default origin for single-airport lines', () => {
+    const [r] = parse('CDG', { defaultOrigin: 'LHR' });
+    expect([r.from?.iata, r.to?.iata]).toEqual(['LHR', 'CDG']);
+  });
+});

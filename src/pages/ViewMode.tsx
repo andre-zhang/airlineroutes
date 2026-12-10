@@ -1,0 +1,269 @@
+import { useMemo, useState } from 'react';
+import type { AirportDb } from '../lib/airports';
+import type { Airline } from '../lib/types';
+import { RouteMap, type MapRoute } from '../components/RouteMap';
+import { aircraftById, aircraftLabel } from '../lib/aircraft';
+import { convert, formatDistance, formatDuration, haul, HAUL_LABEL, type Haul, blockMinutes } from '../lib/geo';
+import { aircraftMix, MONTHS, routeStats, servicesFor, weeklyFlights, weeklySeats } from '../lib/schedule';
+
+const HAULS: Haul[] = ['short', 'medium', 'long', 'ultra'];
+
+interface Filters {
+  month: number;
+  origins: string[];
+  dests: string[];
+  aircraft: string[];
+  hauls: Haul[];
+  minDist: string;
+  maxDist: string;
+}
+
+const EMPTY: Filters = { month: 0, origins: [], dests: [], aircraft: [], hauls: [], minDist: '', maxDist: '' };
+
+export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
+  const [f, setF] = useState<Filters>(EMPTY);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setF((x) => ({ ...x, [k]: v }));
+  const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+
+  const enriched = useMemo(
+    () =>
+      airline.routes.map((route) => ({ route, stats: routeStats(route, db) })).filter((x) => x.stats) as {
+        route: Airline['routes'][number];
+        stats: NonNullable<ReturnType<typeof routeStats>>;
+      }[],
+    [airline.routes, db],
+  );
+
+  const origins = useMemo(() => [...new Set(airline.routes.map((r) => r.from))].sort(), [airline.routes]);
+  const dests = useMemo(() => [...new Set(airline.routes.map((r) => r.to))].sort(), [airline.routes]);
+  const usedAircraft = useMemo(() => {
+    const s = new Set<string>();
+    for (const r of airline.routes) for (const sv of [r.base, ...r.supplements]) for (const id of sv.runs) if (id) s.add(id);
+    return [...s].sort((a, b) => aircraftLabel(a).localeCompare(aircraftLabel(b)));
+  }, [airline.routes]);
+
+  const shown = useMemo(() => {
+    const min = parseFloat(f.minDist);
+    const max = parseFloat(f.maxDist);
+    return enriched
+      .map(({ route, stats }) => ({ route, stats, services: servicesFor(route, airline.seasons, f.month) }))
+      .filter(({ route, stats, services }) => {
+        if (f.origins.length && !f.origins.includes(route.from)) return false;
+        if (f.dests.length && !f.dests.includes(route.to)) return false;
+        if (f.hauls.length && !f.hauls.includes(haul(stats.km))) return false;
+        const d = convert(stats.km, airline.units);
+        if (Number.isFinite(min) && d < min) return false;
+        if (Number.isFinite(max) && d > max) return false;
+        if (f.aircraft.length && !services.some((s) => s.runs.some((id) => f.aircraft.includes(id)))) return false;
+        return true;
+      });
+  }, [enriched, f, airline.seasons, airline.units]);
+
+  const mapRoutes: MapRoute[] = useMemo(() => shown.map(({ route, services }) => ({ route, services })), [shown]);
+
+  const summary = useMemo(() => {
+    let flights = 0;
+    let seats = 0;
+    let longest: (typeof shown)[number] | null = null;
+    const aps = new Set<string>();
+    for (const x of shown) {
+      for (const s of x.services) {
+        flights += weeklyFlights(s);
+        seats += weeklySeats(s);
+      }
+      aps.add(x.route.from);
+      aps.add(x.route.to);
+      if (!longest || x.stats.km > longest.stats.km) longest = x;
+    }
+    return { flights, seats, airports: aps.size, longest };
+  }, [shown]);
+
+  const active = JSON.stringify(f) !== JSON.stringify(EMPTY);
+  const fitKey = `${f.origins.join()}|${f.dests.join()}|${f.aircraft.join()}|${f.hauls.join()}|${f.minDist}|${f.maxDist}`;
+
+  return (
+    <div className="view-mode">
+      <aside className="filters">
+        <label>
+          Period
+          <select value={f.month} onChange={(e) => set('month', Number(e.target.value))} aria-label="Period">
+            <option value={0}>Year-round service only</option>
+            {MONTHS.map((m, i) => (
+              <option key={m} value={i + 1}>
+                {m} (with seasonal)
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <AirportFilter label="Origin" options={origins} value={f.origins} db={db} onChange={(v) => set('origins', v)} />
+        <AirportFilter label="Destination" options={dests} value={f.dests} db={db} onChange={(v) => set('dests', v)} />
+
+        <fieldset>
+          <legend>Aircraft</legend>
+          {usedAircraft.length === 0 && <span className="muted">None assigned</span>}
+          {usedAircraft.map((id) => (
+            <label key={id} className="inline">
+              <input type="checkbox" checked={f.aircraft.includes(id)} onChange={() => set('aircraft', toggle(f.aircraft, id))} /> {aircraftLabel(id)}
+            </label>
+          ))}
+        </fieldset>
+
+        <fieldset>
+          <legend>Length</legend>
+          {HAULS.map((h) => (
+            <label key={h} className="inline">
+              <input type="checkbox" checked={f.hauls.includes(h)} onChange={() => set('hauls', toggle(f.hauls, h))} /> {HAUL_LABEL[h]}
+            </label>
+          ))}
+          <div className="range">
+            <input type="number" min={0} placeholder="Min" value={f.minDist} onChange={(e) => set('minDist', e.target.value)} aria-label="Minimum distance" />
+            <span>–</span>
+            <input type="number" min={0} placeholder="Max" value={f.maxDist} onChange={(e) => set('maxDist', e.target.value)} aria-label="Maximum distance" />
+            <span className="muted">{airline.units}</span>
+          </div>
+        </fieldset>
+
+        {active && (
+          <button className="link" onClick={() => setF(EMPTY)}>
+            Clear filters
+          </button>
+        )}
+
+        <dl className="summary">
+          <div>
+            <dt>Routes</dt>
+            <dd>
+              {shown.length}
+              {shown.length !== enriched.length && <span className="muted"> of {enriched.length}</span>}
+            </dd>
+          </div>
+          <div>
+            <dt>Airports</dt>
+            <dd>{summary.airports}</dd>
+          </div>
+          <div>
+            <dt>Flights / week</dt>
+            <dd>{summary.flights.toLocaleString()}</dd>
+          </div>
+          <div>
+            <dt>Seats / week</dt>
+            <dd>{summary.seats.toLocaleString()}</dd>
+          </div>
+          {summary.longest && (
+            <div>
+              <dt>Longest</dt>
+              <dd>
+                {summary.longest.route.from}–{summary.longest.route.to} · {formatDistance(summary.longest.stats.km, airline.units)}
+              </dd>
+            </div>
+          )}
+        </dl>
+      </aside>
+
+      <div className="view-main">
+        <RouteMap
+          db={db}
+          routes={mapRoutes}
+          hubs={airline.hubs}
+          color={airline.color}
+          units={airline.units}
+          selectedId={selectedId}
+          highlightAirports={[...f.origins, ...f.dests]}
+          onSelectRoute={(id) => {
+            setSelectedId(id);
+            requestAnimationFrame(() => document.getElementById(`vr-${id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+          }}
+          onAirportClick={(iata) => origins.includes(iata) && set('origins', toggle(f.origins, iata))}
+          fitKey={fitKey}
+          className="map-view"
+        />
+        <div className="view-list">
+          {shown.length === 0 ? (
+            <p className="muted empty">{airline.routes.length ? 'No routes match.' : 'No routes yet.'}</p>
+          ) : (
+            <table className="routes">
+              <thead>
+                <tr>
+                  <th>Route</th>
+                  <th>Cities</th>
+                  <th className="num">Distance</th>
+                  <th className="num">Block</th>
+                  <th className="num">Flights/wk</th>
+                  <th>Aircraft</th>
+                  <th className="num">Seats/wk</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...shown]
+                  .sort((a, b) => a.route.from.localeCompare(b.route.from) || a.route.to.localeCompare(b.route.to))
+                  .map(({ route, stats, services }) => {
+                    const mix = aircraftMix({ count: 0, per: 'day', runs: services.flatMap((s) => s.runs) });
+                    const a = db.byCode.get(route.from);
+                    const b = db.byCode.get(route.to);
+                    return (
+                      <tr
+                        key={route.id}
+                        id={`vr-${route.id}`}
+                        className={selectedId === route.id ? 'open' : ''}
+                        onClick={() => setSelectedId(selectedId === route.id ? null : route.id)}
+                      >
+                        <td className="mono strong">
+                          {route.from}–{route.to}
+                        </td>
+                        <td className="cities">
+                          {a?.city || a?.name} – {b?.city || b?.name}
+                        </td>
+                        <td className="num">{formatDistance(stats.km, airline.units)}</td>
+                        <td className="num">{formatDuration(blockMinutes(stats.km, aircraftById(mix[0]?.id)?.cruiseKmh))}</td>
+                        <td className="num">{services.reduce((n, s) => n + weeklyFlights(s), 0)}</td>
+                        <td>{mix.map((m) => aircraftLabel(m.id)).join(', ') || <span className="muted">—</span>}</td>
+                        <td className="num">{services.reduce((n, s) => n + weeklySeats(s), 0).toLocaleString()}</td>
+                      </tr>
+                    );
+                  })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AirportFilter({ label, options, value, db, onChange }: { label: string; options: string[]; value: string[]; db: AirportDb; onChange: (v: string[]) => void }) {
+  return (
+    <fieldset>
+      <legend>{label}</legend>
+      <div className="chips">
+        {value.map((c) => (
+          <span key={c} className="chip">
+            <span className="mono">{c}</span>
+            <button className="link" aria-label={`Remove ${label} ${c}`} onClick={() => onChange(value.filter((x) => x !== c))}>
+              ×
+            </button>
+          </span>
+        ))}
+      </div>
+      <select
+        value=""
+        aria-label={`Add ${label.toLowerCase()}`}
+        onChange={(e) => e.target.value && onChange([...value, e.target.value])}
+        disabled={options.every((o) => value.includes(o))}
+      >
+        <option value="">{value.length ? 'Add another…' : 'Any'}</option>
+        {options
+          .filter((o) => !value.includes(o))
+          .map((o) => {
+            const a = db.byCode.get(o);
+            return (
+              <option key={o} value={o}>
+                {o} {a?.city || a?.name}
+              </option>
+            );
+          })}
+      </select>
+    </fieldset>
+  );
+}

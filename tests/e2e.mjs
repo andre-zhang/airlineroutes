@@ -1,0 +1,472 @@
+// End-to-end test: builds nothing, expects `npm run build` first. Starts its own server on a temp data dir.
+import { createRequire } from 'node:module';
+import { mkdtempSync, rmSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { createApp } from '../server/index.js';
+import assert from 'node:assert/strict';
+
+// Uses whichever Playwright is installed (local or global).
+const { chromium } = createRequire(import.meta.url)('playwright');
+
+const dataDir = mkdtempSync(path.join(tmpdir(), 'airlineroutes-'));
+const app = await createApp({ dataDir, dev: false });
+const server = await new Promise((r) => {
+  const s = app.listen(0, () => r(s));
+});
+const BASE = `http://localhost:${server.address().port}`;
+const shots = path.resolve('tests/screens');
+mkdirSync(shots, { recursive: true });
+
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const errors = [];
+page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+page.on('console', (m) => m.type() === 'error' && errors.push(`console: ${m.text()}`));
+page.on('dialog', (d) => d.accept());
+
+let step = 0;
+async function check(name, fn) {
+  step++;
+  try {
+    await fn();
+    console.log(`ok ${step} ${name}`);
+  } catch (e) {
+    await page.screenshot({ path: path.join(shots, `fail-${step}.png`) });
+    console.error(`FAIL ${step} ${name}\n`, e);
+    await cleanup(1);
+  }
+}
+async function cleanup(code) {
+  await browser.close();
+  server.close();
+  rmSync(dataDir, { recursive: true, force: true });
+  process.exit(code);
+}
+const shot = (n) => page.screenshot({ path: path.join(shots, `${n}.png`) });
+const saved = () => page.waitForSelector('.save-state.saved', { timeout: 5000 });
+const routeCount = () => page.locator('table.routes tbody tr.route-row').count();
+const qaFrom = () => page.getByRole('combobox', { name: 'From', exact: true });
+const qaTo = () => page.getByRole('combobox', { name: 'To', exact: true });
+const api = (p) => page.evaluate((u) => fetch(u).then((r) => r.json()), `${BASE}/api/airlines/${p}`);
+
+await check('home loads and creates airline', async () => {
+  await page.goto(BASE);
+  await page.getByText('None yet.').waitFor();
+  await page.getByLabel('Name').fill('Northwind Air');
+  assert.equal(await page.getByLabel('Slug').inputValue(), 'northwind-air');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await page.waitForURL(`${BASE}/northwind-air`);
+  await page.locator('.map svg path.land').waitFor({ state: 'attached' });
+  await page.getByText('No aircraft in the fleet yet.').waitFor();
+});
+
+await check('duplicate slug is rejected', async () => {
+  await page.goto(BASE);
+  await page.getByLabel('Name').fill('Northwind Air');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await page.getByText('Slug already taken').waitFor();
+  await page.getByRole('link', { name: 'Northwind Air' }).click();
+  await page.waitForURL(`${BASE}/northwind-air`);
+});
+
+await check('unknown slug shows not found', async () => {
+  await page.goto(`${BASE}/does-not-exist`);
+  await page.getByText('No airline at').waitFor();
+});
+
+await check('fleet: add aircraft from catalogue', async () => {
+  await page.goto(`${BASE}/northwind-air/fleet`);
+  for (const m of ['A320neo', '787-9', '777-300ER', 'Dash 8-400', 'A321XLR']) {
+    await page.getByRole('button', { name: `Add ${m}`, exact: true }).click();
+  }
+  await page.getByLabel('Search aircraft').fill('comac');
+  assert.equal(await page.locator('table.catalogue tbody tr').count(), 3);
+  await page.getByLabel('Search aircraft').fill('');
+  await page.getByLabel('Manufacturer').selectOption('Mitsubishi');
+  assert.equal(await page.locator('table.catalogue tbody tr').count(), 5);
+  const fleetRows = page.locator('section').first().locator('tbody tr');
+  assert.equal(await fleetRows.count(), 5);
+  await saved();
+  await shot('fleet');
+});
+
+await check('details: code, hubs, colour, units', async () => {
+  await page.getByRole('link', { name: 'Details' }).click();
+  await page.getByLabel('IATA code').fill('nw1x');
+  assert.equal(await page.getByLabel('IATA code').inputValue(), 'NW');
+  const hub = page.getByRole('combobox', { name: 'Add hub' });
+  await hub.fill('heathrow');
+  await page.locator('.ac-list li').first().waitFor();
+  await hub.press('Enter');
+  await page.locator('.hub-chip', { hasText: 'LHR' }).waitFor();
+  await page.getByRole('combobox', { name: 'Add hub' }).fill('manchester');
+  await page.locator('.ac-list li').first().waitFor();
+  await page.getByRole('combobox', { name: 'Add hub' }).press('Enter');
+  await page.locator('.hub-chip', { hasText: 'MAN' }).waitFor();
+  // adding the same hub twice is ignored
+  await page.getByRole('combobox', { name: 'Add hub' }).fill('LHR');
+  await page.getByRole('combobox', { name: 'Add hub' }).press('Enter');
+  assert.equal(await page.locator('.hub-chip').count(), 2);
+  await page.locator('input[type=color]').fill('#1a5fb4');
+  await saved();
+  const a = await api('northwind-air');
+  assert.deepEqual(a.hubs, ['LHR', 'MAN']);
+  assert.equal(a.iata, 'NW');
+  assert.equal(a.color, '#1a5fb4');
+  await shot('details');
+});
+
+await check('quick add: hub prefilled, Enter in To adds route + return', async () => {
+  await page.getByRole('link', { name: 'Routes' }).click();
+  assert.match(await qaFrom().inputValue(), /^LHR/);
+  await qaTo().fill('JFK');
+  await page.locator('.ac-list li').first().waitFor();
+  await qaTo().press('Enter');
+  await page.getByText('Added LHR–JFK, JFK–LHR').waitFor();
+  assert.equal(await routeCount(), 2);
+  // focus stays in To, cleared
+  assert.equal(await qaTo().inputValue(), '');
+  assert.ok(await qaTo().evaluate((el) => el === document.activeElement));
+  for (const q of ['paris cdg', 'tokyo haneda', 'dubai', 'singapore changi']) {
+    await qaTo().fill(q);
+    await page.locator('.ac-list li').first().waitFor();
+    await qaTo().press('Enter');
+  }
+  assert.equal(await routeCount(), 10);
+  await saved();
+  const a = await api('northwind-air');
+  assert.deepEqual(a.routes.map((r) => `${r.from}-${r.to}`).slice(-2), ['LHR-SIN', 'SIN-LHR']);
+});
+
+await check('quick add: duplicates and same-airport rejected', async () => {
+  await qaTo().fill('JFK');
+  await page.locator('.ac-list li').first().waitFor();
+  await qaTo().press('Enter');
+  await page.getByText('LHR–JFK, JFK–LHR already exists').waitFor();
+  assert.equal(await routeCount(), 10);
+  // duplicate opens the existing route editor
+  await page.locator('.route-editor').waitFor();
+  await page.getByRole('button', { name: 'Close' }).click();
+});
+
+await check('quick add: change origin, frequency, aircraft, no return', async () => {
+  await qaFrom().fill('manchester');
+  await page.locator('.ac-list li').first().waitFor();
+  await qaFrom().press('Enter');
+  assert.ok(await qaTo().evaluate((el) => el === document.activeElement), 'focus moves to To');
+  await qaTo().fill('dublin');
+  await page.locator('.ac-list li').first().waitFor();
+  await qaTo().press('Tab'); // pick without adding
+  await page.locator('.quick-add input[aria-label=Flights]').fill('4');
+  await page.locator('.quick-add select[aria-label=Aircraft]').selectOption({ label: 'Dash 8-400' });
+  await page.locator('.quick-add label.inline input').uncheck();
+  await page.locator('.quick-add button[type=submit]').click();
+  await page.getByText('Added MAN–DUB').waitFor();
+  assert.equal(await routeCount(), 11);
+  const a = await api('northwind-air');
+  await saved();
+  const r = (await api('northwind-air')).routes.find((x) => x.from === 'MAN' && x.to === 'DUB');
+  assert.deepEqual(r.base, { count: 4, per: 'day', runs: ['dash8-400', 'dash8-400', 'dash8-400', 'dash8-400'] });
+  void a;
+});
+
+await check('table shows distance, block time and range warning', async () => {
+  const row = page.locator('tr.route-row', { hasText: 'LHR–JFK' });
+  const txt = await row.innerText();
+  assert.match(txt, /5,5\d\d km/);
+  assert.match(txt, /\dh \d\dm/);
+  // A320neo can't fly LHR-HND / LHR-SIN
+  assert.match(await page.locator('tr.route-row', { hasText: 'LHR–HND' }).innerText(), /range/);
+  assert.doesNotMatch(await page.locator('tr.route-row', { hasText: 'LHR–CDG' }).innerText(), /range/);
+});
+
+await check('bulk add: parse preview, errors kept, returns added', async () => {
+  await page.getByRole('button', { name: 'Bulk add…' }).click();
+  await page.getByLabel('Bulk routes').fill(
+    ['LHR LAX 1/d 789', 'MAN-ORD 5/w 77W', 'London Heathrow > Sydney 1/d A320', 'LHR QQQ', 'LHR BOS 2x daily', 'AMS'].join('\n'),
+  );
+  const preview = page.locator('.bulk-preview li');
+  assert.equal(await preview.count(), 6);
+  assert.match(await preview.nth(3).innerText(), /Unknown airport/);
+  assert.match(await preview.nth(5).innerText(), /LHR–AMS/);
+  await page.getByRole('button', { name: /Add 5 routes/ }).click();
+  await page.getByText('Added 10 routes').waitFor();
+  assert.equal(await page.getByLabel('Bulk routes').inputValue(), 'LHR QQQ');
+  assert.equal(await routeCount(), 21);
+  await saved();
+  const a = await api('northwind-air');
+  const ord = a.routes.find((r) => r.from === 'ORD' && r.to === 'MAN');
+  assert.deepEqual(ord.base, { count: 5, per: 'week', runs: Array(5).fill('b777-300er') });
+  // re-adding is skipped
+  await page.getByLabel('Bulk routes').fill('LHR LAX');
+  await page.getByRole('button', { name: /Add 1 route/ }).click();
+  await page.getByText('Added 0 routes, skipped 2 existing').waitFor();
+  await page.getByRole('button', { name: 'Hide bulk add' }).click();
+  await shot('routes');
+});
+
+await check('route editor: frequency, per-run aircraft, apply to all', async () => {
+  await page.locator('tr.route-row', { hasText: 'LHR–JFK' }).click();
+  const ed = page.locator('.route-editor');
+  await ed.waitFor();
+  await ed.locator('.service').first().locator('input[aria-label=Flights]').fill('3');
+  assert.equal(await ed.locator('.service').first().locator('.run').count(), 3);
+  await ed.locator('.service').first().locator('select[aria-label="Aircraft for all runs"]').selectOption({ label: 'B777-300ER' });
+  await ed.locator('.service').first().getByRole('button', { name: 'Apply to all runs' }).click();
+  await ed.getByLabel('Daily run 2 aircraft').selectOption({ label: 'B787-9' });
+  await saved();
+  const r = (await api('northwind-air')).routes.find((x) => x.from === 'LHR' && x.to === 'JFK');
+  assert.deepEqual(r.base.runs, ['b777-300er', 'b787-9', 'b777-300er']);
+  const row = await page.locator('tr.route-row', { hasText: 'LHR–JFK' }).innerText();
+  assert.match(row, /3\/day/);
+  assert.match(row, /B777-300ER ×2, B787-9 ×1/);
+  // shrinking keeps leading runs
+  await ed.locator('.service').first().locator('input[aria-label=Flights]').fill('2');
+  await ed.locator('.service').first().locator('select[aria-label=Per]').selectOption('week');
+  await saved();
+  const r2 = (await api('northwind-air')).routes.find((x) => x.from === 'LHR' && x.to === 'JFK');
+  assert.deepEqual(r2.base, { count: 2, per: 'week', runs: ['b777-300er', 'b787-9'] });
+  // invalid input doesn't break it
+  await ed.locator('.service').first().locator('input[aria-label=Flights]').fill('');
+  await ed.locator('.service').first().locator('input[aria-label=Flights]').blur();
+  assert.equal(await ed.locator('.service').first().locator('input[aria-label=Flights]').inputValue(), '2');
+  await ed.locator('.service').first().locator('input[aria-label=Flights]').fill('1');
+  await ed.locator('.service').first().locator('select[aria-label=Per]').selectOption('day');
+});
+
+await check('route editor: seasonal supplements', async () => {
+  const ed = page.locator('.route-editor');
+  await ed.getByRole('button', { name: '+ Seasonal service' }).click();
+  await ed.locator('.supplement').waitFor();
+  assert.equal(await ed.locator('.supplement select[aria-label=Season]').inputValue(), 'summer');
+  await ed.locator('.supplement input[aria-label=Flights]').fill('2');
+  await ed.locator('.supplement').getByLabel('Daily run 2 aircraft').selectOption({ label: 'B787-9' });
+  await ed.getByRole('button', { name: '+ Seasonal service' }).click();
+  assert.equal(await ed.locator('.supplement').count(), 2);
+  assert.equal(await ed.locator('.supplement select[aria-label=Season]').nth(1).inputValue(), 'winter-holidays');
+  await ed.locator('.supplement').nth(1).getByRole('button', { name: 'Remove' }).click();
+  assert.equal(await ed.locator('.supplement').count(), 1);
+  await saved();
+  const r = (await api('northwind-air')).routes.find((x) => x.from === 'LHR' && x.to === 'JFK');
+  assert.equal(r.supplements.length, 1);
+  assert.deepEqual(r.supplements[0].runs, ['b777-300er', 'b787-9']);
+  assert.match(await page.locator('tr.route-row', { hasText: 'LHR–JFK' }).innerText(), /\+2\/day Summer peak/);
+  await shot('route-editor');
+});
+
+await check('route editor: change endpoints, guard duplicates', async () => {
+  const ed = page.locator('.route-editor');
+  const dest = ed.getByRole('combobox', { name: 'Route destination' });
+  await dest.fill('CDG');
+  await page.locator('.ac-list li').first().waitFor();
+  await dest.press('Enter');
+  await ed.getByText('LHR–CDG already exists').waitFor();
+  await dest.fill('newark');
+  await page.locator('.ac-list li').first().waitFor();
+  await dest.press('Enter');
+  await page.locator('tr.route-row', { hasText: 'LHR–EWR' }).waitFor();
+  // undo the endpoint change with the toolbar button
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.locator('tr.route-row', { hasText: 'LHR–JFK' }).waitFor();
+});
+
+await check('map: arcs, airports and tooltip', async () => {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const arcs = await page.locator('.map .arc').count();
+  // pairs: each route plus its return share an arc; MAN-DUB is one way
+  assert.equal(arcs, 11);
+  assert.ok(await page.locator('.map .ap.hub').count() === 2);
+  const hit = page.locator('.map .arc-hit[data-pair="JFK-LHR"]');
+  const box = await hit.boundingBox();
+  assert.ok(box, 'arc visible');
+  // hover the middle of the arc path
+  const pt = await hit.evaluate((el) => {
+    const p = el.getPointAtLength(el.getTotalLength() / 2);
+    const m = el.getScreenCTM();
+    return { x: p.x * m.a + m.e, y: p.y * m.d + m.f };
+  });
+  await hit.dispatchEvent('mousemove', { clientX: pt.x, clientY: pt.y, bubbles: true });
+  await page.locator('.tooltip', { hasText: 'LHR – JFK' }).waitFor();
+  assert.match(await page.locator('.tooltip').innerText(), /LHR→JFK/);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await hit.dispatchEvent('click');
+  await page.locator('.route-editor').waitFor();
+  assert.equal(await page.locator('.route-editor').getByRole('combobox', { name: 'Route destination' }).inputValue(), 'JFK New York');
+  await page.mouse.move(5, 500);
+  // zoom buttons work without errors
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await page.getByRole('button', { name: 'Fit' }).click();
+});
+
+await check('filter and sort the table', async () => {
+  await page.getByLabel('Filter routes').fill('tokyo');
+  assert.equal(await routeCount(), 2);
+  await page.getByLabel('Filter routes').fill('787');
+  assert.ok((await routeCount()) >= 2);
+  await page.getByLabel('Filter routes').fill('');
+  await page.locator('th', { hasText: 'Distance' }).click();
+  const first = await page.locator('tr.route-row td.strong').first().innerText();
+  assert.equal(first, 'MAN–DUB');
+  await page.locator('th', { hasText: 'Distance' }).click();
+  const top = await page.locator('tr.route-row td.strong').first().innerText();
+  assert.match(top, /SYD/);
+});
+
+await check('batch: set aircraft, delete, undo/redo', async () => {
+  await page.getByLabel('Select LHR-CDG').check();
+  await page.getByLabel('Select CDG-LHR').check();
+  await page.getByText('2 selected').waitFor();
+  await page.locator('.batch select[aria-label="Batch aircraft"]').selectOption({ label: 'A321XLR' });
+  await page.locator('.batch').getByRole('button', { name: 'Set aircraft' }).click();
+  await saved();
+  let a = await api('northwind-air');
+  assert.deepEqual(a.routes.find((r) => r.from === 'CDG').base.runs, ['a321xlr']);
+  await page.locator('.batch').getByRole('button', { name: 'Delete' }).click();
+  assert.equal(await routeCount(), 19);
+  await page.keyboard.press('Control+z');
+  assert.equal(await routeCount(), 21);
+  await page.keyboard.press('Control+Shift+z');
+  assert.equal(await routeCount(), 19);
+  await page.keyboard.press('Control+z');
+  assert.equal(await routeCount(), 21);
+  await saved();
+  a = await api('northwind-air');
+  assert.equal(a.routes.length, 21);
+});
+
+await check('seasons: add, edit months, delete in-use season', async () => {
+  await page.getByRole('link', { name: 'Seasons' }).click();
+  assert.equal(await page.locator('.seasons-table tbody tr').count(), 4);
+  await page.getByRole('button', { name: '+ Season' }).click();
+  const last = page.locator('.seasons-table tbody tr').last();
+  await last.getByLabel('Season name').fill('Autumn');
+  await last.getByLabel('Autumn Sep').click();
+  await last.getByLabel('Autumn Oct').click();
+  await last.getByLabel('Autumn Nov').click();
+  await last.getByLabel('Autumn Oct').click();
+  assert.match(await last.innerText(), /Sep, Nov/);
+  const summer = page.locator('.seasons-table tbody tr').first();
+  assert.match(await summer.innerText(), /Jun–Aug/);
+  assert.match(await summer.innerText(), /\b1\b/);
+  await saved();
+  await shot('seasons');
+  await summer.getByRole('button', { name: 'Delete' }).click(); // confirm auto-accepted
+  assert.equal(await page.locator('.seasons-table tbody tr').count(), 4);
+  await saved();
+  const a = await api('northwind-air');
+  assert.ok(a.routes.every((r) => r.supplements.length === 0));
+  await page.keyboard.press('Control+z');
+  await saved();
+  const b = await api('northwind-air');
+  assert.equal(b.routes.find((r) => r.from === 'LHR' && r.to === 'JFK').supplements.length, 1);
+});
+
+await check('fleet: remove aircraft in use clears runs', async () => {
+  await page.getByRole('link', { name: 'Fleet' }).click();
+  const row = page.locator('section').first().locator('tr', { hasText: 'A321XLR' });
+  assert.match(await row.innerText(), /\b2\b/);
+  await row.getByRole('button', { name: 'Remove' }).click();
+  await saved();
+  const a = await api('northwind-air');
+  assert.ok(!a.fleet.includes('a321xlr'));
+  assert.deepEqual(a.routes.find((r) => r.from === 'CDG').base.runs, ['']);
+  await page.getByRole('link', { name: 'Routes' }).click();
+  assert.match(await page.locator('tr.route-row', { hasText: 'CDG–LHR' }).innerText(), /unassigned/);
+});
+
+await check('view mode: filters', async () => {
+  await page.getByRole('link', { name: 'Network view' }).click();
+  await page.waitForURL(`${BASE}/northwind-air/view`);
+  const summary = () => page.locator('.summary').innerText();
+  assert.match(await summary(), /Routes\n21/);
+  assert.equal(await page.locator('.map .arc').count(), 11);
+  await page.getByLabel('Add origin').selectOption('MAN');
+  assert.match(await summary(), /Routes\n2 of 21/);
+  await page.getByRole('button', { name: 'Remove Origin MAN' }).click();
+  await page.getByLabel('Add destination').selectOption('LHR');
+  assert.match(await summary(), /Routes\n9 of 21/);
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await page.getByLabel('Long haul (4,000–12,000 km)').check();
+  const n = Number((await summary()).match(/Routes\n(\d+)/)[1]);
+  assert.ok(n > 0 && n < 21);
+  await page.getByLabel('Ultra long haul (12,000+ km)').check();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await page.getByLabel('Maximum distance').fill('1000');
+  assert.match(await summary(), /Routes\n5 of 21/); // LHR-CDG, CDG-LHR, MAN-DUB, LHR-AMS, AMS-LHR
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await page.locator('.filters label.inline', { hasText: 'Dash 8-400' }).locator('input').check();
+  assert.match(await summary(), /Routes\n1 of 21/);
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  // seasonal period adds flights
+  const base = Number((await summary()).match(/Flights \/ week\n([\d,]+)/)[1].replace(/,/g, ''));
+  await page.getByLabel('Period').selectOption('7');
+  const july = Number((await summary()).match(/Flights \/ week\n([\d,]+)/)[1].replace(/,/g, ''));
+  assert.equal(july - base, 14);
+  await page.getByLabel('Period').selectOption('1');
+  const jan = Number((await summary()).match(/Flights \/ week\n([\d,]+)/)[1].replace(/,/g, ''));
+  assert.equal(jan, base);
+  await page.getByLabel('Period').selectOption('0');
+  await page.waitForTimeout(600);
+  await shot('view');
+});
+
+await check('view mode: clicking airport filters by origin', async () => {
+  await page.locator('.map .ap[data-iata=MAN] .ap-hit').click({ force: true });
+  assert.match(await page.locator('.summary').innerText(), /Routes\n2 of 21/);
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+});
+
+await check('persistence across reload', async () => {
+  await page.reload();
+  await page.locator('.summary').waitFor();
+  assert.match(await page.locator('.summary').innerText(), /Routes\n21/);
+  await page.goto(`${BASE}/northwind-air`);
+  assert.equal(await routeCount(), 21);
+});
+
+await check('rename slug', async () => {
+  await page.getByRole('link', { name: 'Details' }).click();
+  await page.getByLabel('Slug').fill('Bad Slug!');
+  await page.getByRole('button', { name: 'Change' }).click();
+  await page.getByText('Use lowercase letters').waitFor();
+  await page.getByLabel('Slug').fill('northwind');
+  await page.getByRole('button', { name: 'Change' }).click();
+  await page.waitForURL(`${BASE}/northwind/details`);
+  await page.getByRole('link', { name: 'Routes' }).click();
+  assert.equal(await routeCount(), 21);
+  const res = await page.evaluate((u) => fetch(u).then((r) => r.status), `${BASE}/api/airlines/northwind-air`);
+  assert.equal(res, 404);
+});
+
+await check('fast edits all persist (autosave race)', async () => {
+  for (const q of ['berlin', 'rome fiumicino', 'madrid', 'lisbon', 'athens']) {
+    await qaTo().fill(q);
+    await page.locator('.ac-list li').first().waitFor();
+    await qaTo().press('Enter');
+  }
+  await page.goto(`${BASE}/`); // navigate away immediately
+  await page.waitForTimeout(800);
+  const a = await api('northwind');
+  assert.equal(a.routes.length, 31);
+});
+
+await check('home lists airline; delete airline', async () => {
+  await page.goto(BASE);
+  await page.getByRole('link', { name: 'Northwind Air' }).waitFor();
+  await page.getByRole('link', { name: 'Northwind Air' }).click();
+  await page.getByRole('link', { name: 'Details' }).click();
+  await page.getByRole('button', { name: 'Delete airline' }).click();
+  await page.waitForURL(`${BASE}/`);
+  await page.getByText('None yet.').waitFor();
+});
+
+await check('no console or page errors', async () => {
+  // Expected: 409 from the duplicate-slug test, 404s from the unknown-slug and renamed-slug checks.
+  const unexpected = errors.filter((e) => !/status of (404|409)/.test(e));
+  assert.deepEqual(unexpected, []);
+  assert.equal(errors.length, 3);
+});
+
+console.log('all passed');
+await cleanup(0);
