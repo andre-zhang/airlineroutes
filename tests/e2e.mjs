@@ -538,6 +538,8 @@ await check('old one-way data is merged into two-way routes', async () => {
   ] });
   await page.goto(`${BASE}/legacy`);
   assert.equal(await routeCount(), 2);
+  // no hub and nothing remembered: origin comes from the newest route
+  assert.match(await qaFrom().inputValue(), /^LHR/);
   await saved();
   assert.deepEqual((await api('legacy')).routes.map((r) => r.id), ['1', '3']);
 });

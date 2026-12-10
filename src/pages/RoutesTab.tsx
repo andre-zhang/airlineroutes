@@ -326,8 +326,11 @@ function QuickAdd({
 }) {
   const originKey = `airlineroutes:lastOrigin:${airline.slug}`;
   const [from, setFrom] = useState(() => {
+    // Last origin used in this browser, else the origin of the newest route, else the main hub.
     const last = localStorage.getItem(originKey);
-    return last && db.byCode.has(last) ? last : airline.hubs[0] || '';
+    if (last && db.byCode.has(last)) return last;
+    const newest = airline.routes[airline.routes.length - 1];
+    return newest?.from || airline.hubs[0] || '';
   });
   // Remember the origin for next time.
   useEffect(() => {
