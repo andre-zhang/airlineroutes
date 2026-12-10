@@ -91,8 +91,20 @@ export function routeStats(route: Route, db: AirportDb): RouteStats | null {
   return { km, minutes, primary, outOfRange };
 }
 
+/** Routes are two-way: A–B and B–A are the same route. */
 export function routeKey(from: string, to: string): string {
-  return `${from}-${to}`;
+  return pairKey(from, to);
+}
+
+/** Collapse reverse duplicates (from data saved before routes were two-way). Keeps the first of each pair. */
+export function dedupeRoutes(routes: Route[]): Route[] {
+  const seen = new Set<string>();
+  return routes.filter((r) => {
+    const k = pairKey(r.from, r.to);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
 }
 
 export function pairKey(from: string, to: string): string {
@@ -148,8 +160,9 @@ export function parseBulk(
     }
 
     let parts: string[];
-    if (/[>→,]|\s-\s|^[A-Za-z]{3}-[A-Za-z]{3}\b/.test(rest)) {
-      parts = rest.split(/\s*(?:>|→|,|\s-\s)\s*|(?<=^[A-Za-z]{3})-(?=[A-Za-z]{3}\b)/).map((p) => p.trim()).filter(Boolean);
+    rest = rest.trim().replace(/^([A-Za-z]{3})-([A-Za-z]{3})\b/, '$1 > $2'); // "LHR-JFK"
+    if (/[>→⇄,]|\s-\s/.test(rest)) {
+      parts = rest.split(/\s*(?:>|→|⇄|,|\s-\s)\s*/).map((p) => p.trim()).filter(Boolean);
       // The last segment may contain the aircraft after the destination: "JFK 77W"
       if (parts.length === 2) {
         const tail = parts[1].split(/\s+/);

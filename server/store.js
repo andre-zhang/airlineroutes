@@ -27,6 +27,7 @@ const DEFAULT_SEASONS = [
 ];
 
 export function newAirline({ name, slug }) {
+  const now = new Date().toISOString();
   return {
     slug,
     name,
@@ -41,14 +42,43 @@ export function newAirline({ name, slug }) {
     fleet: [],
     seasons: DEFAULT_SEASONS.map((s) => ({ ...s, months: [...s.months] })),
     routes: [],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
+    createdAt: now,
+    updatedAt: now,
   };
 }
 
-export function createStore(dir) {
+const summary = (a) => ({ slug: a.slug, name: a.name, iata: a.iata, color: a.color, routes: a.routes.length, updatedAt: a.updatedAt });
+
+/** Validate a create request. Returns { error, status } or { name, slug }. */
+function checkCreate({ name, slug }) {
+  name = String(name || '').trim();
+  if (!name) return { status: 400, error: 'Name is required' };
+  slug = slug ? String(slug).trim() : slugify(name);
+  if (!slug) return { status: 400, error: 'Name needs at least one letter or number for the address' };
+  if (!validSlug(slug)) return { status: 400, error: 'Invalid slug' };
+  return { name, slug };
+}
+
+/** Merge an update into the stored airline. Returns { error, status } or { airline }. */
+function merge(current, body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { status: 400, error: 'Invalid body' };
+  const next = { ...current, ...body, createdAt: current.createdAt, updatedAt: new Date().toISOString() };
+  if (!String(next.name || '').trim()) return { status: 400, error: 'Name is required' };
+  for (const k of ['routes', 'fleet', 'seasons', 'hubs']) {
+    if (!Array.isArray(next[k])) return { status: 400, error: `${k} must be an array` };
+  }
+  if (!validSlug(next.slug)) return { status: 400, error: 'Invalid slug' };
+  return { airline: next };
+}
+
+export function createStore(opts) {
+  return opts.databaseUrl ? createPgStore(opts.databaseUrl) : createFileStore(opts.dataDir);
+}
+
+// ---- JSON files ----------------------------------------------------------
+
+export function createFileStore(dir) {
   const file = (slug) => path.join(dir, `${slug}.json`);
-  // Serialise writes so concurrent saves can't interleave.
   let queue = Promise.resolve();
   const serial = (fn) => {
     const run = queue.then(fn, fn);
@@ -65,14 +95,12 @@ export function createStore(dir) {
       throw e;
     }
   }
-
   async function write(airline) {
     await fs.mkdir(dir, { recursive: true });
     const tmp = file(airline.slug) + '.tmp';
     await fs.writeFile(tmp, JSON.stringify(airline, null, 2));
     await fs.rename(tmp, file(airline.slug));
   }
-
   async function exists(slug) {
     try {
       await fs.access(file(slug));
@@ -83,6 +111,7 @@ export function createStore(dir) {
   }
 
   return {
+    kind: 'files',
     async list() {
       let names = [];
       try {
@@ -94,40 +123,30 @@ export function createStore(dir) {
       for (const n of names) {
         if (!n.endsWith('.json')) continue;
         const a = await read(n.slice(0, -5));
-        if (a) out.push({ slug: a.slug, name: a.name, iata: a.iata, color: a.color, routes: a.routes.length, updatedAt: a.updatedAt });
+        if (a) out.push(summary(a));
       }
       return out.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
     },
-
     get: read,
-
-    create({ name, slug }) {
+    create(body) {
       return serial(async () => {
-        name = String(name || '').trim();
-        if (!name) return { status: 400, error: 'Name is required' };
-        slug = slug ? String(slug).trim() : slugify(name);
-        if (!validSlug(slug)) return { status: 400, error: 'Invalid slug' };
-        if (await exists(slug)) return { status: 409, error: 'Slug already taken' };
-        const airline = newAirline({ name, slug });
+        const c = checkCreate(body);
+        if (c.error) return c;
+        if (await exists(c.slug)) return { status: 409, error: 'Slug already taken' };
+        const airline = newAirline(c);
         await write(airline);
         return { airline };
       });
     },
-
     save(slug, body) {
       return serial(async () => {
         const current = await read(slug);
         if (!current) return { status: 404, error: 'Not found' };
-        if (typeof body !== 'object' || Array.isArray(body)) return { status: 400, error: 'Invalid body' };
-        const next = { ...current, ...body, createdAt: current.createdAt, updatedAt: new Date().toISOString() };
-        if (!String(next.name || '').trim()) return { status: 400, error: 'Name is required' };
-        for (const k of ['routes', 'fleet', 'seasons', 'hubs']) {
-          if (!Array.isArray(next[k])) return { status: 400, error: `${k} must be an array` };
-        }
-        const newSlug = next.slug;
-        if (newSlug !== slug) {
-          if (!validSlug(newSlug)) return { status: 400, error: 'Invalid slug' };
-          if (await exists(newSlug)) return { status: 409, error: 'Slug already taken' };
+        const m = merge(current, body);
+        if (m.error) return m;
+        const next = m.airline;
+        if (next.slug !== slug) {
+          if (await exists(next.slug)) return { status: 409, error: 'Slug already taken' };
           await write(next);
           await fs.unlink(file(slug));
         } else {
@@ -136,13 +155,106 @@ export function createStore(dir) {
         return { airline: next };
       });
     },
-
     remove(slug) {
       return serial(async () => {
         if (!validSlug(slug) || !(await exists(slug))) return false;
         await fs.unlink(file(slug));
         return true;
       });
+    },
+    async close() {},
+  };
+}
+
+// ---- Postgres (e.g. Neon) ------------------------------------------------
+
+export function createPgStore(databaseUrl) {
+  let poolPromise = null;
+  const pool = () => {
+    if (!poolPromise) {
+      poolPromise = (async () => {
+        const { default: pg } = await import('pg');
+        const local = /@(localhost|127\.0\.0\.1)[:/]/.test(databaseUrl) || databaseUrl.includes('host=/');
+        const p = new pg.Pool({
+          connectionString: databaseUrl,
+          ssl: local || /sslmode=disable/.test(databaseUrl) ? undefined : { rejectUnauthorized: false },
+          max: 5,
+          connectionTimeoutMillis: 10000,
+        });
+        await p.query(`CREATE TABLE IF NOT EXISTS airlines (
+          slug text PRIMARY KEY,
+          data jsonb NOT NULL,
+          updated_at timestamptz NOT NULL DEFAULT now()
+        )`);
+        return p;
+      })().catch((e) => {
+        poolPromise = null;
+        throw e;
+      });
+    }
+    return poolPromise;
+  };
+
+  async function tx(fn) {
+    const client = await (await pool()).connect();
+    try {
+      await client.query('BEGIN');
+      const out = await fn(client);
+      await client.query(out && out.error ? 'ROLLBACK' : 'COMMIT');
+      return out;
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => {});
+      if (e.code === '23505') return { status: 409, error: 'Slug already taken' };
+      throw e;
+    } finally {
+      client.release();
+    }
+  }
+
+  return {
+    kind: 'postgres',
+    async list() {
+      const { rows } = await (await pool()).query(
+        `SELECT slug, data->>'name' AS name, data->>'iata' AS iata, data->>'color' AS color,
+                jsonb_array_length(data->'routes') AS routes, data->>'updatedAt' AS "updatedAt"
+           FROM airlines ORDER BY updated_at DESC`,
+      );
+      return rows;
+    },
+    async get(slug) {
+      if (!validSlug(slug)) return null;
+      const { rows } = await (await pool()).query('SELECT data FROM airlines WHERE slug = $1', [slug]);
+      return rows[0]?.data ?? null;
+    },
+    async create(body) {
+      const c = checkCreate(body);
+      if (c.error) return c;
+      const airline = newAirline(c);
+      const { rowCount } = await (await pool()).query(
+        'INSERT INTO airlines (slug, data) VALUES ($1, $2) ON CONFLICT (slug) DO NOTHING',
+        [airline.slug, airline],
+      );
+      if (!rowCount) return { status: 409, error: 'Slug already taken' };
+      return { airline };
+    },
+    save(slug, body) {
+      if (!validSlug(slug)) return Promise.resolve({ status: 404, error: 'Not found' });
+      return tx(async (db) => {
+        const { rows } = await db.query('SELECT data FROM airlines WHERE slug = $1 FOR UPDATE', [slug]);
+        if (!rows.length) return { status: 404, error: 'Not found' };
+        const m = merge(rows[0].data, body);
+        if (m.error) return m;
+        await db.query('UPDATE airlines SET slug = $2, data = $3, updated_at = now() WHERE slug = $1', [slug, m.airline.slug, m.airline]);
+        return m;
+      });
+    },
+    async remove(slug) {
+      if (!validSlug(slug)) return false;
+      const { rowCount } = await (await pool()).query('DELETE FROM airlines WHERE slug = $1', [slug]);
+      return rowCount > 0;
+    },
+    async close() {
+      if (poolPromise) await (await poolPromise).end();
     },
   };
 }

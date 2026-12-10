@@ -35,8 +35,7 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
     [airline.routes, db],
   );
 
-  const origins = useMemo(() => [...new Set(airline.routes.map((r) => r.from))].sort(), [airline.routes]);
-  const dests = useMemo(() => [...new Set(airline.routes.map((r) => r.to))].sort(), [airline.routes]);
+  const airports = useMemo(() => [...new Set(airline.routes.flatMap((r) => [r.from, r.to]))].sort(), [airline.routes]);
   const usedAircraft = useMemo(() => {
     const s = new Set<string>();
     for (const r of airline.routes) for (const sv of [r.base, ...r.supplements]) for (const id of sv.runs) if (id) s.add(id);
@@ -49,8 +48,9 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
     return enriched
       .map(({ route, stats }) => ({ route, stats, services: servicesFor(route, airline.seasons, f.month) }))
       .filter(({ route, stats, services }) => {
-        if (f.origins.length && !f.origins.includes(route.from)) return false;
-        if (f.dests.length && !f.dests.includes(route.to)) return false;
+        // Routes are two-way, so match either direction.
+        const ok = (a: string, b: string) => (!f.origins.length || f.origins.includes(a)) && (!f.dests.length || f.dests.includes(b));
+        if (!ok(route.from, route.to) && !ok(route.to, route.from)) return false;
         if (f.hauls.length && !f.hauls.includes(haul(stats.km))) return false;
         const d = convert(stats.km, airline.units);
         if (Number.isFinite(min) && d < min) return false;
@@ -69,8 +69,8 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
     const aps = new Set<string>();
     for (const x of shown) {
       for (const s of x.services) {
-        flights += weeklyFlights(s);
-        seats += weeklySeats(s);
+        flights += weeklyFlights(s) * 2; // both directions
+        seats += weeklySeats(s) * 2;
       }
       aps.add(x.route.from);
       aps.add(x.route.to);
@@ -97,8 +97,8 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
           </select>
         </label>
 
-        <AirportFilter label="Origin" options={origins} value={f.origins} db={db} onChange={(v) => set('origins', v)} />
-        <AirportFilter label="Destination" options={dests} value={f.dests} db={db} onChange={(v) => set('dests', v)} />
+        <AirportFilter label="From" options={airports} value={f.origins} db={db} onChange={(v) => set('origins', v)} />
+        <AirportFilter label="To" options={airports} value={f.dests} db={db} onChange={(v) => set('dests', v)} />
 
         <fieldset>
           <legend>Aircraft</legend>
@@ -175,7 +175,7 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
             setSelectedId(id);
             requestAnimationFrame(() => document.getElementById(`vr-${id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
           }}
-          onAirportClick={(iata) => origins.includes(iata) && set('origins', toggle(f.origins, iata))}
+          onAirportClick={(iata) => set('origins', toggle(f.origins, iata))}
           fitKey={fitKey}
           className="map-view"
         />
@@ -190,9 +190,9 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
                   <th>Cities</th>
                   <th className="num">Distance</th>
                   <th className="num">Block</th>
-                  <th className="num">Flights/wk</th>
+                  <th className="num">Flights/wk each way</th>
                   <th>Aircraft</th>
-                  <th className="num">Seats/wk</th>
+                  <th className="num">Seats/wk each way</th>
                 </tr>
               </thead>
               <tbody>
@@ -210,7 +210,7 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
                         onClick={() => setSelectedId(selectedId === route.id ? null : route.id)}
                       >
                         <td className="mono strong">
-                          {route.from}–{route.to}
+                          {route.from} ⇄ {route.to}
                         </td>
                         <td className="cities">
                           {a?.city || a?.name} – {b?.city || b?.name}

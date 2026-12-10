@@ -1,22 +1,28 @@
 import type { Airline, AirlineSummary } from './lib/types';
 
 async function req<T>(method: string, url: string, body?: unknown, keepalive = false): Promise<T> {
-  const res = await fetch(url, {
-    method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-    keepalive,
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+      keepalive,
+      signal: keepalive ? undefined : AbortSignal.timeout(20000),
+    });
+  } catch (e) {
+    const timeout = (e as Error).name === 'TimeoutError';
+    throw new Error(timeout ? 'The server took too long to respond' : 'Could not reach the server');
+  }
+  const isJson = (res.headers.get('content-type') || '').includes('application/json');
   if (!res.ok) {
-    let msg = res.statusText;
-    try {
-      msg = (await res.json()).error || msg;
-    } catch {
-      /* ignore */
-    }
+    let msg = `${res.status} ${res.statusText}`;
+    if (isJson) msg = (await res.json().catch(() => ({}))).error || msg;
     throw Object.assign(new Error(msg), { status: res.status });
   }
-  return res.status === 204 ? (undefined as T) : res.json();
+  if (res.status === 204) return undefined as T;
+  if (!isJson) throw new Error('The API returned a web page instead of data. Is the server (npm run dev) running?');
+  return res.json();
 }
 
 export const api = {

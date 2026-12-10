@@ -232,3 +232,16 @@ describe('parseBulk', () => {
     expect([r.from?.iata, r.to?.iata]).toEqual(['LHR', 'CDG']);
   });
 });
+
+describe('two-way routes', () => {
+  it('treats A-B and B-A as the same route', async () => {
+    const { routeKey, dedupeRoutes } = await import('./schedule');
+    expect(routeKey('LHR', 'JFK')).toBe(routeKey('JFK', 'LHR'));
+    const a = newRoute('LHR', 'JFK', makeService(2, 'day', 'a320'));
+    const b = newRoute('JFK', 'LHR', makeService(1, 'day', 'a320'));
+    const c = newRoute('LHR', 'CDG', makeService(1, 'day', 'a320'));
+    expect(dedupeRoutes([a, b, c])).toEqual([a, c]);
+    const routes = [a, c];
+    expect(dedupeRoutes(routes)).toEqual(routes);
+  });
+});

@@ -66,8 +66,8 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
     let seats = 0;
     const dests = new Set<string>();
     for (const r of airline.routes) {
-      flights += weeklyFlights(r.base);
-      seats += weeklySeats(r.base);
+      flights += weeklyFlights(r.base) * 2; // both directions
+      seats += weeklySeats(r.base) * 2;
       dests.add(r.from);
       dests.add(r.to);
     }
@@ -162,7 +162,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
                 <th>Cities</th>
                 {sortHeader('distance', 'Distance', 'num')}
                 <th className="num">Block</th>
-                {sortHeader('weekly', 'Service')}
+                {sortHeader('weekly', 'Each way')}
                 <th>Aircraft</th>
                 <th>Seasonal</th>
                 {sortHeader('added', 'Added', 'num')}
@@ -198,7 +198,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
                         />
                       </td>
                       <td className="mono strong">
-                        {r.from}–{r.to}
+                        {r.from} ⇄ {r.to}
                       </td>
                       <td className="cities">
                         {a?.city || a?.name || '?'} – {b?.city || b?.name || '?'}
@@ -232,11 +232,6 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
                             existing={existing}
                             onChange={(fn) => setRoute(r.id, fn)}
                             onDelete={() => deleteRoutes(new Set([r.id]))}
-                            onAddReturn={() => {
-                              const back = newRoute(r.to, r.from, r.base);
-                              back.supplements = r.supplements.map((s) => ({ ...s, id: uid(), runs: [...s.runs] }));
-                              addRoutes([back]);
-                            }}
                             onClose={() => setSelectedId(null)}
                           />
                         </td>
@@ -273,7 +268,6 @@ function QuickAdd({
   const [count, setCount] = useState(1);
   const [per, setPer] = useState<Per>('day');
   const [aircraft, setAircraft] = useState(airline.fleet[0] || '');
-  const [withReturn, setWithReturn] = useState(true);
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null);
   const fromRef = useRef<AirportInputHandle>(null);
   const toRef = useRef<AirportInputHandle>(null);
@@ -315,7 +309,6 @@ function QuickAdd({
       else items.push(newRoute(f, t, service));
     };
     take(from, toCode);
-    if (withReturn) take(toCode, from);
     if (items.length) onAdd(items);
     else {
       const dup = existing.get(routeKey(from, toCode));
@@ -357,7 +350,7 @@ function QuickAdd({
         onPicked={(_, via) => via !== 'tab' && toRef.current?.focus()}
         onSubmit={() => toRef.current?.focus()}
       />
-      <span className="arrow">→</span>
+      <span className="arrow">⇄</span>
       <AirportInput
         ref={toRef}
         db={db}
@@ -379,9 +372,6 @@ function QuickAdd({
         onKeyDown={onKey}
       />
       <AircraftSelect fleet={airline.fleet} value={ac} onChange={setAircraft} km={km} aria-label="Aircraft" emptyLabel="No aircraft" onKeyDown={onKey} />
-      <label className="inline">
-        <input type="checkbox" checked={withReturn} onChange={(e) => setWithReturn(e.target.checked)} /> Return
-      </label>
       <button className="primary" type="submit">
         Add
       </button>
@@ -394,7 +384,6 @@ function QuickAdd({
 
 function BulkAdd({ airline, db, existing, onAdd }: { airline: Airline; db: AirportDb; existing: Map<string, string>; onAdd: (r: Route[]) => void }) {
   const [text, setText] = useState('');
-  const [withReturn, setWithReturn] = useState(true);
   const [result, setResult] = useState('');
   const parsed: ParsedLine[] = useMemo(
     () => parseBulk(text, db, { fleet: airline.fleet, defaultAircraft: airline.fleet[0] || '', defaultOrigin: airline.hubs[0] }),
@@ -409,7 +398,6 @@ function BulkAdd({ airline, db, existing, onAdd }: { airline: Airline; db: Airpo
     let dupes = 0;
     for (const p of good) {
       const pairs: [string, string][] = [[p.from!.iata, p.to!.iata]];
-      if (withReturn) pairs.push([p.to!.iata, p.from!.iata]);
       for (const [f, t] of pairs) {
         if (seen.has(routeKey(f, t))) {
           dupes++;
@@ -457,9 +445,6 @@ function BulkAdd({ airline, db, existing, onAdd }: { airline: Airline; db: Airpo
           </ul>
         )}
         <div className="bulk-actions">
-          <label className="inline">
-            <input type="checkbox" checked={withReturn} onChange={(e) => setWithReturn(e.target.checked)} /> Add returns
-          </label>
           <button type="button" className="primary" disabled={!good.length} onClick={commit}>
             Add {good.length || ''} {good.length === 1 ? 'route' : 'routes'}
           </button>
@@ -513,7 +498,6 @@ function RouteEditor({
   existing,
   onChange,
   onDelete,
-  onAddReturn,
   onClose,
 }: {
   route: Route;
@@ -523,12 +507,10 @@ function RouteEditor({
   existing: Map<string, string>;
   onChange: (fn: (r: Route) => Route) => void;
   onDelete: () => void;
-  onAddReturn: () => void;
   onClose: () => void;
 }) {
   const [endpointError, setEndpointError] = useState('');
   const km = stats?.km;
-  const hasReturn = existing.has(routeKey(route.to, route.from));
   const mixIds = [...new Set([...route.base.runs, ...route.supplements.flatMap((s) => s.runs)].filter(Boolean))];
 
   const setEndpoint = (which: 'from' | 'to', code: string) => {
@@ -545,15 +527,10 @@ function RouteEditor({
     <div className="route-editor" onKeyDown={(e) => e.key === 'Escape' && (e.target as HTMLElement).tagName !== 'INPUT' && onClose()}>
       <div className="re-top">
         <AirportInput key={`f-${route.from}`} db={db} value={route.from} onChange={(c) => setEndpoint('from', c)} aria-label="Route origin" />
-        <span className="arrow">→</span>
+        <span className="arrow">⇄</span>
         <AirportInput key={`t-${route.to}`} db={db} value={route.to} onChange={(c) => setEndpoint('to', c)} aria-label="Route destination" />
         {endpointError && <span className="error">{endpointError}</span>}
         <span className="spacer" />
-        {!hasReturn && (
-          <button type="button" onClick={onAddReturn}>
-            Add return {route.to}–{route.from}
-          </button>
-        )}
         <button type="button" className="danger" onClick={onDelete}>
           Delete route
         </button>
@@ -584,9 +561,9 @@ function RouteEditor({
             </dd>
           </div>
           <div>
-            <dt>Weekly (base)</dt>
+            <dt>Weekly, year-round</dt>
             <dd>
-              {weeklyFlights(route.base)} flights · {weeklySeats(route.base).toLocaleString()} seats
+              {weeklyFlights(route.base)} flights · {weeklySeats(route.base).toLocaleString()} seats, each way
             </dd>
           </div>
           {stats.outOfRange.length > 0 && (

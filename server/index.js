@@ -4,12 +4,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const dev = process.argv.includes('--dev');
-const port = Number(process.env.PORT) || 5173;
-const dataDir = process.env.DATA_DIR || path.join(root, 'data');
 
-export async function createApp({ dataDir, dev }) {
-  const store = createStore(dataDir);
+export async function createApp({ dataDir = path.join(root, 'data'), databaseUrl, dev = false } = {}) {
+  const store = createStore({ dataDir, databaseUrl });
   const app = express();
   const api = express.Router();
   api.use(express.json({ limit: '10mb' }));
@@ -50,10 +47,6 @@ export async function createApp({ dataDir, dev }) {
     app.use(express.static(dist, { index: false }));
     app.get('*', (_req, res) => res.sendFile(path.join(dist, 'index.html')));
   }
+  app.locals.store = store;
   return app;
-}
-
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
-  const app = await createApp({ dataDir, dev });
-  app.listen(port, () => console.log(`Airline Routes running at http://localhost:${port}`));
 }

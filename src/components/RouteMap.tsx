@@ -329,20 +329,20 @@ function PairInfo({ pair, units }: { pair: Pair; units: Units }) {
   return (
     <>
       <div className="tt-title">
-        {pair.a.iata} – {pair.b.iata}
+        {pair.a.iata} ⇄ {pair.b.iata}
       </div>
       <div className="muted">
         {pair.a.city} – {pair.b.city}
       </div>
       <div>
-        {formatDistance(pair.km, units)} · {pair.weekly}/wk
+        {formatDistance(pair.km, units)} · {pair.weekly}/wk each way
       </div>
       {pair.routes.map(({ route, services }) => {
         const mix = aircraftMix({ count: 0, per: 'day', runs: services.flatMap((s) => s.runs) });
         const ac = aircraftById(mix[0]?.id);
         return (
           <div key={route.id} className="tt-route">
-            {route.from}→{route.to} · {formatDuration(blockMinutes(pair.km, ac?.cruiseKmh))} ·{' '}
+            {formatDuration(blockMinutes(pair.km, ac?.cruiseKmh))} ·{' '}
             {mix.map((m) => aircraftLabel(m.id)).join(', ') || 'no aircraft'}
           </div>
         );

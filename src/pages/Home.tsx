@@ -24,7 +24,10 @@ export function Home() {
 
   useEffect(() => {
     document.title = 'Airline Routes';
-    api.list().then(setList, (e) => setError(e.message));
+    api.list().then(setList, (e) => {
+      setList([]);
+      setError(e.message);
+    });
   }, []);
 
   const effectiveSlug = slugTouched ? slug : slugify(name);
@@ -60,15 +63,16 @@ export function Home() {
               value={effectiveSlug}
               onChange={(e) => {
                 setSlugTouched(true);
-                setSlug(e.target.value.toLowerCase());
+                setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, '-'));
               }}
               placeholder="northwind-air"
             />
           </label>
           <button className="primary" disabled={!name.trim() || !effectiveSlug || busy}>
-            Create
+            {busy ? 'Creating…' : 'Create'}
           </button>
         </div>
+        {name.trim() && !effectiveSlug && <p className="error">Set a slug using letters, numbers and dashes.</p>}
         {error && <p className="error">{error}</p>}
       </form>
 

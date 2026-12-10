@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { loadAirports, type AirportDb } from '../lib/airports';
 import type { Airline } from '../lib/types';
+import { dedupeRoutes } from '../lib/schedule';
 import { linkHandler, navigate } from '../router';
 import { RoutesTab } from './RoutesTab';
 import { FleetTab } from './FleetTab';
@@ -31,9 +32,16 @@ export function AirlinePage({ slug, tab }: { slug: string; tab: Tab }) {
 
   useEffect(() => {
     api.get(slug).then(
-      (a) => {
+      (loaded) => {
+        const routes = dedupeRoutes(loaded.routes);
+        const a = routes.length === loaded.routes.length ? loaded : { ...loaded, routes };
         latest.current = a;
         setAirline(a);
+        if (a !== loaded) {
+          dirty.current = true;
+          window.clearTimeout(timer.current);
+          timer.current = window.setTimeout(flush, 0);
+        }
       },
       (e) => setLoadError(e.status === 404 ? 'not-found' : e.message),
     );

@@ -10,7 +10,11 @@ import assert from 'node:assert/strict';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const dataDir = mkdtempSync(path.join(tmpdir(), 'airlineroutes-'));
-const app = await createApp({ dataDir, dev: false });
+const app = await createApp({ dataDir, dev: false, databaseUrl: process.env.TEST_DATABASE_URL });
+if (process.env.TEST_DATABASE_URL) {
+  // start from an empty table
+  for (const a of await app.locals.store.list()) await app.locals.store.remove(a.slug);
+}
 const server = await new Promise((r) => {
   const s = app.listen(0, () => r(s));
 });
@@ -123,8 +127,8 @@ await check('quick add: hub prefilled, Enter in To adds route + return', async (
   await qaTo().fill('JFK');
   await page.locator('.ac-list li').first().waitFor();
   await qaTo().press('Enter');
-  await page.getByText('Added LHR–JFK, JFK–LHR').waitFor();
-  assert.equal(await routeCount(), 2);
+  await page.getByText('Added LHR–JFK').waitFor();
+  assert.equal(await routeCount(), 1);
   // focus stays in To, cleared
   assert.equal(await qaTo().inputValue(), '');
   assert.ok(await qaTo().evaluate((el) => el === document.activeElement));
@@ -133,18 +137,18 @@ await check('quick add: hub prefilled, Enter in To adds route + return', async (
     await page.locator('.ac-list li').first().waitFor();
     await qaTo().press('Enter');
   }
-  assert.equal(await routeCount(), 10);
+  assert.equal(await routeCount(), 5);
   await saved();
   const a = await api('northwind-air');
-  assert.deepEqual(a.routes.map((r) => `${r.from}-${r.to}`).slice(-2), ['LHR-SIN', 'SIN-LHR']);
+  assert.deepEqual(a.routes.map((r) => `${r.from}-${r.to}`), ['LHR-JFK', 'LHR-CDG', 'LHR-HND', 'LHR-DXB', 'LHR-SIN']);
 });
 
 await check('quick add: duplicates and same-airport rejected', async () => {
   await qaTo().fill('JFK');
   await page.locator('.ac-list li').first().waitFor();
   await qaTo().press('Enter');
-  await page.getByText('LHR–JFK, JFK–LHR already exists').waitFor();
-  assert.equal(await routeCount(), 10);
+  await page.getByText('LHR–JFK already exists').waitFor();
+  assert.equal(await routeCount(), 5);
   // duplicate opens the existing route editor
   await page.locator('.route-editor').waitFor();
   await page.getByRole('button', { name: 'Close' }).click();
@@ -160,10 +164,9 @@ await check('quick add: change origin, frequency, aircraft, no return', async ()
   await qaTo().press('Tab'); // pick without adding
   await page.locator('.quick-add input[aria-label=Flights]').fill('4');
   await page.locator('.quick-add select[aria-label=Aircraft]').selectOption({ label: 'Dash 8-400' });
-  await page.locator('.quick-add label.inline input').uncheck();
   await page.locator('.quick-add button[type=submit]').click();
   await page.getByText('Added MAN–DUB').waitFor();
-  assert.equal(await routeCount(), 11);
+  assert.equal(await routeCount(), 6);
   const a = await api('northwind-air');
   await saved();
   const r = (await api('northwind-air')).routes.find((x) => x.from === 'MAN' && x.to === 'DUB');
@@ -172,13 +175,13 @@ await check('quick add: change origin, frequency, aircraft, no return', async ()
 });
 
 await check('table shows distance, block time and range warning', async () => {
-  const row = page.locator('tr.route-row', { hasText: 'LHR–JFK' });
+  const row = page.locator('tr.route-row', { hasText: 'LHR ⇄ JFK' });
   const txt = await row.innerText();
   assert.match(txt, /5,5\d\d km/);
   assert.match(txt, /\dh \d\dm/);
   // A320neo can't fly LHR-HND / LHR-SIN
-  assert.match(await page.locator('tr.route-row', { hasText: 'LHR–HND' }).innerText(), /range/);
-  assert.doesNotMatch(await page.locator('tr.route-row', { hasText: 'LHR–CDG' }).innerText(), /range/);
+  assert.match(await page.locator('tr.route-row', { hasText: 'LHR ⇄ HND' }).innerText(), /range/);
+  assert.doesNotMatch(await page.locator('tr.route-row', { hasText: 'LHR ⇄ CDG' }).innerText(), /range/);
 });
 
 await check('bulk add: parse preview, errors kept, returns added', async () => {
@@ -191,23 +194,23 @@ await check('bulk add: parse preview, errors kept, returns added', async () => {
   assert.match(await preview.nth(3).innerText(), /Unknown airport/);
   assert.match(await preview.nth(5).innerText(), /LHR–AMS/);
   await page.getByRole('button', { name: /Add 5 routes/ }).click();
-  await page.getByText('Added 10 routes').waitFor();
+  await page.getByText('Added 5 routes').waitFor();
   assert.equal(await page.getByLabel('Bulk routes').inputValue(), 'LHR QQQ');
-  assert.equal(await routeCount(), 21);
+  assert.equal(await routeCount(), 11);
   await saved();
   const a = await api('northwind-air');
-  const ord = a.routes.find((r) => r.from === 'ORD' && r.to === 'MAN');
+  const ord = a.routes.find((r) => r.from === 'MAN' && r.to === 'ORD');
   assert.deepEqual(ord.base, { count: 5, per: 'week', runs: Array(5).fill('b777-300er') });
   // re-adding is skipped
-  await page.getByLabel('Bulk routes').fill('LHR LAX');
+  await page.getByLabel('Bulk routes').fill('LAX LHR');
   await page.getByRole('button', { name: /Add 1 route/ }).click();
-  await page.getByText('Added 0 routes, skipped 2 existing').waitFor();
+  await page.getByText('Added 0 routes, skipped 1 existing').waitFor();
   await page.getByRole('button', { name: 'Hide bulk add' }).click();
   await shot('routes');
 });
 
 await check('route editor: frequency, per-run aircraft, apply to all', async () => {
-  await page.locator('tr.route-row', { hasText: 'LHR–JFK' }).click();
+  await page.locator('tr.route-row', { hasText: 'LHR ⇄ JFK' }).click();
   const ed = page.locator('.route-editor');
   await ed.waitFor();
   await ed.locator('.service').first().locator('input[aria-label=Flights]').fill('3');
@@ -218,7 +221,7 @@ await check('route editor: frequency, per-run aircraft, apply to all', async () 
   await saved();
   const r = (await api('northwind-air')).routes.find((x) => x.from === 'LHR' && x.to === 'JFK');
   assert.deepEqual(r.base.runs, ['b777-300er', 'b787-9', 'b777-300er']);
-  const row = await page.locator('tr.route-row', { hasText: 'LHR–JFK' }).innerText();
+  const row = await page.locator('tr.route-row', { hasText: 'LHR ⇄ JFK' }).innerText();
   assert.match(row, /3\/day/);
   assert.match(row, /B777-300ER ×2, B787-9 ×1/);
   // shrinking keeps leading runs
@@ -251,7 +254,7 @@ await check('route editor: seasonal supplements', async () => {
   const r = (await api('northwind-air')).routes.find((x) => x.from === 'LHR' && x.to === 'JFK');
   assert.equal(r.supplements.length, 1);
   assert.deepEqual(r.supplements[0].runs, ['b777-300er', 'b787-9']);
-  assert.match(await page.locator('tr.route-row', { hasText: 'LHR–JFK' }).innerText(), /\+2\/day Summer peak/);
+  assert.match(await page.locator('tr.route-row', { hasText: 'LHR ⇄ JFK' }).innerText(), /\+2\/day Summer peak/);
   await shot('route-editor');
 });
 
@@ -265,10 +268,10 @@ await check('route editor: change endpoints, guard duplicates', async () => {
   await dest.fill('newark');
   await page.locator('.ac-list li').first().waitFor();
   await dest.press('Enter');
-  await page.locator('tr.route-row', { hasText: 'LHR–EWR' }).waitFor();
+  await page.locator('tr.route-row', { hasText: 'LHR ⇄ EWR' }).waitFor();
   // undo the endpoint change with the toolbar button
   await page.getByRole('button', { name: 'Undo' }).click();
-  await page.locator('tr.route-row', { hasText: 'LHR–JFK' }).waitFor();
+  await page.locator('tr.route-row', { hasText: 'LHR ⇄ JFK' }).waitFor();
 });
 
 await check('map: arcs, airports and tooltip', async () => {
@@ -276,6 +279,7 @@ await check('map: arcs, airports and tooltip', async () => {
   const arcs = await page.locator('.map .arc').count();
   // pairs: each route plus its return share an arc; MAN-DUB is one way
   assert.equal(arcs, 11);
+  assert.equal(await page.locator('.map .arc-hit[data-pair="JFK-LHR"]').count(), 1);
   assert.ok(await page.locator('.map .ap.hub').count() === 2);
   const hit = page.locator('.map .arc-hit[data-pair="JFK-LHR"]');
   const box = await hit.boundingBox();
@@ -287,8 +291,8 @@ await check('map: arcs, airports and tooltip', async () => {
     return { x: p.x * m.a + m.e, y: p.y * m.d + m.f };
   });
   await hit.dispatchEvent('mousemove', { clientX: pt.x, clientY: pt.y, bubbles: true });
-  await page.locator('.tooltip', { hasText: 'LHR – JFK' }).waitFor();
-  assert.match(await page.locator('.tooltip').innerText(), /LHR→JFK/);
+  await page.locator('.tooltip', { hasText: 'LHR ⇄ JFK' }).waitFor();
+  assert.match(await page.locator('.tooltip').innerText(), /7h 31m · B777-300ER/);
   await page.getByRole('button', { name: 'Close' }).click();
   await hit.dispatchEvent('click');
   await page.locator('.route-editor').waitFor();
@@ -301,13 +305,13 @@ await check('map: arcs, airports and tooltip', async () => {
 
 await check('filter and sort the table', async () => {
   await page.getByLabel('Filter routes').fill('tokyo');
-  assert.equal(await routeCount(), 2);
+  assert.equal(await routeCount(), 1);
   await page.getByLabel('Filter routes').fill('787');
-  assert.ok((await routeCount()) >= 2);
+  assert.ok((await routeCount()) >= 1);
   await page.getByLabel('Filter routes').fill('');
   await page.locator('th', { hasText: 'Distance' }).click();
   const first = await page.locator('tr.route-row td.strong').first().innerText();
-  assert.equal(first, 'MAN–DUB');
+  assert.equal(first, 'MAN ⇄ DUB');
   await page.locator('th', { hasText: 'Distance' }).click();
   const top = await page.locator('tr.route-row td.strong').first().innerText();
   assert.match(top, /SYD/);
@@ -315,24 +319,24 @@ await check('filter and sort the table', async () => {
 
 await check('batch: set aircraft, delete, undo/redo', async () => {
   await page.getByLabel('Select LHR-CDG').check();
-  await page.getByLabel('Select CDG-LHR').check();
+  await page.getByLabel('Select LHR-AMS').check();
   await page.getByText('2 selected').waitFor();
   await page.locator('.batch select[aria-label="Batch aircraft"]').selectOption({ label: 'A321XLR' });
   await page.locator('.batch').getByRole('button', { name: 'Set aircraft' }).click();
   await saved();
   let a = await api('northwind-air');
-  assert.deepEqual(a.routes.find((r) => r.from === 'CDG').base.runs, ['a321xlr']);
+  assert.deepEqual(a.routes.find((r) => r.to === 'CDG').base.runs, ['a321xlr']);
   await page.locator('.batch').getByRole('button', { name: 'Delete' }).click();
-  assert.equal(await routeCount(), 19);
+  assert.equal(await routeCount(), 9);
   await page.keyboard.press('Control+z');
-  assert.equal(await routeCount(), 21);
+  assert.equal(await routeCount(), 11);
   await page.keyboard.press('Control+Shift+z');
-  assert.equal(await routeCount(), 19);
+  assert.equal(await routeCount(), 9);
   await page.keyboard.press('Control+z');
-  assert.equal(await routeCount(), 21);
+  assert.equal(await routeCount(), 11);
   await saved();
   a = await api('northwind-air');
-  assert.equal(a.routes.length, 21);
+  assert.equal(a.routes.length, 11);
 });
 
 await check('seasons: add, edit months, delete in-use season', async () => {
@@ -370,39 +374,39 @@ await check('fleet: remove aircraft in use clears runs', async () => {
   await saved();
   const a = await api('northwind-air');
   assert.ok(!a.fleet.includes('a321xlr'));
-  assert.deepEqual(a.routes.find((r) => r.from === 'CDG').base.runs, ['']);
+  assert.deepEqual(a.routes.find((r) => r.to === 'CDG').base.runs, ['']);
   await page.getByRole('link', { name: 'Routes' }).click();
-  assert.match(await page.locator('tr.route-row', { hasText: 'CDG–LHR' }).innerText(), /unassigned/);
+  assert.match(await page.locator('tr.route-row', { hasText: 'LHR ⇄ CDG' }).innerText(), /unassigned/);
 });
 
 await check('view mode: filters', async () => {
   await page.getByRole('link', { name: 'Network view' }).click();
   await page.waitForURL(`${BASE}/northwind-air/view`);
   const summary = () => page.locator('.summary').innerText();
-  assert.match(await summary(), /Routes\n21/);
+  assert.match(await summary(), /Routes\n11/);
   assert.equal(await page.locator('.map .arc').count(), 11);
-  await page.getByLabel('Add origin').selectOption('MAN');
-  assert.match(await summary(), /Routes\n2 of 21/);
-  await page.getByRole('button', { name: 'Remove Origin MAN' }).click();
-  await page.getByLabel('Add destination').selectOption('LHR');
-  assert.match(await summary(), /Routes\n9 of 21/);
+  await page.getByLabel('Add from').selectOption('MAN');
+  assert.match(await summary(), /Routes\n2 of 11/);
+  await page.getByRole('button', { name: 'Remove From MAN' }).click();
+  await page.getByLabel('Add to').selectOption('LHR');
+  assert.match(await summary(), /Routes\n9 of 11/);
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await page.getByLabel('Long haul (4,000–12,000 km)').check();
   const n = Number((await summary()).match(/Routes\n(\d+)/)[1]);
-  assert.ok(n > 0 && n < 21);
+  assert.ok(n > 0 && n < 11);
   await page.getByLabel('Ultra long haul (12,000+ km)').check();
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await page.getByLabel('Maximum distance').fill('1000');
-  assert.match(await summary(), /Routes\n5 of 21/); // LHR-CDG, CDG-LHR, MAN-DUB, LHR-AMS, AMS-LHR
+  assert.match(await summary(), /Routes\n3 of 11/); // LHR-CDG, MAN-DUB, LHR-AMS
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await page.locator('.filters label.inline', { hasText: 'Dash 8-400' }).locator('input').check();
-  assert.match(await summary(), /Routes\n1 of 21/);
+  assert.match(await summary(), /Routes\n1 of 11/);
   await page.getByRole('button', { name: 'Clear filters' }).click();
   // seasonal period adds flights
   const base = Number((await summary()).match(/Flights \/ week\n([\d,]+)/)[1].replace(/,/g, ''));
   await page.getByLabel('Period').selectOption('7');
   const july = Number((await summary()).match(/Flights \/ week\n([\d,]+)/)[1].replace(/,/g, ''));
-  assert.equal(july - base, 14);
+  assert.equal(july - base, 28); // 2/day extra, both directions
   await page.getByLabel('Period').selectOption('1');
   const jan = Number((await summary()).match(/Flights \/ week\n([\d,]+)/)[1].replace(/,/g, ''));
   assert.equal(jan, base);
@@ -413,16 +417,16 @@ await check('view mode: filters', async () => {
 
 await check('view mode: clicking airport filters by origin', async () => {
   await page.locator('.map .ap[data-iata=MAN] .ap-hit').click({ force: true });
-  assert.match(await page.locator('.summary').innerText(), /Routes\n2 of 21/);
+  assert.match(await page.locator('.summary').innerText(), /Routes\n2 of 11/);
   await page.getByRole('button', { name: 'Clear filters' }).click();
 });
 
 await check('persistence across reload', async () => {
   await page.reload();
   await page.locator('.summary').waitFor();
-  assert.match(await page.locator('.summary').innerText(), /Routes\n21/);
+  assert.match(await page.locator('.summary').innerText(), /Routes\n11/);
   await page.goto(`${BASE}/northwind-air`);
-  assert.equal(await routeCount(), 21);
+  assert.equal(await routeCount(), 11);
 });
 
 await check('rename slug', async () => {
@@ -434,7 +438,7 @@ await check('rename slug', async () => {
   await page.getByRole('button', { name: 'Change' }).click();
   await page.waitForURL(`${BASE}/northwind/details`);
   await page.getByRole('link', { name: 'Routes' }).click();
-  assert.equal(await routeCount(), 21);
+  assert.equal(await routeCount(), 11);
   const res = await page.evaluate((u) => fetch(u).then((r) => r.status), `${BASE}/api/airlines/northwind-air`);
   assert.equal(res, 404);
 });
@@ -448,7 +452,34 @@ await check('fast edits all persist (autosave race)', async () => {
   await page.goto(`${BASE}/`); // navigate away immediately
   await page.waitForTimeout(800);
   const a = await api('northwind');
-  assert.equal(a.routes.length, 31);
+  assert.equal(a.routes.length, 16);
+});
+
+await check('old one-way data is merged into two-way routes', async () => {
+  const send = (m, u, b) => page.evaluate(([m, u, b]) => fetch(u, { method: m, headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json()), [m, `${BASE}/api/airlines${u}`, b]);
+  const a = await send('POST', '', { name: 'Legacy' });
+  const svc = { count: 1, per: 'day', runs: [''] };
+  await send('PUT', '/legacy', { ...a, routes: [
+    { id: '1', from: 'LHR', to: 'JFK', base: svc, supplements: [] },
+    { id: '2', from: 'JFK', to: 'LHR', base: svc, supplements: [] },
+    { id: '3', from: 'LHR', to: 'CDG', base: svc, supplements: [] },
+  ] });
+  await page.goto(`${BASE}/legacy`);
+  assert.equal(await routeCount(), 2);
+  await saved();
+  assert.deepEqual((await api('legacy')).routes.map((r) => r.id), ['1', '3']);
+});
+
+await check('names without latin letters ask for a slug', async () => {
+  await page.goto(BASE);
+  await page.getByLabel('Name').fill('航空');
+  await page.getByText('Set a slug').waitFor();
+  assert.ok(await page.getByRole('button', { name: 'Create' }).isDisabled());
+  await page.getByLabel('Slug').fill('Kou Kuu');
+  assert.equal(await page.getByLabel('Slug').inputValue(), 'kou-kuu');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await page.waitForURL(`${BASE}/kou-kuu`);
+  await page.locator('.map svg path.land').waitFor({ state: 'attached' });
 });
 
 await check('home lists airline; delete airline', async () => {
@@ -458,7 +489,8 @@ await check('home lists airline; delete airline', async () => {
   await page.getByRole('link', { name: 'Details' }).click();
   await page.getByRole('button', { name: 'Delete airline' }).click();
   await page.waitForURL(`${BASE}/`);
-  await page.getByText('None yet.').waitFor();
+  await page.getByRole('link', { name: 'Legacy' }).waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Northwind Air' }).count(), 0);
 });
 
 await check('no console or page errors', async () => {
