@@ -9,16 +9,21 @@ import assert from 'node:assert/strict';
 // Uses whichever Playwright is installed (local or global).
 const { chromium } = createRequire(import.meta.url)('playwright');
 
+// E2E_BASE_URL tests an already-running deployment (e.g. a Vercel preview); otherwise start a local server.
 const dataDir = mkdtempSync(path.join(tmpdir(), 'airlineroutes-'));
-const app = await createApp({ dataDir, dev: false, databaseUrl: process.env.TEST_DATABASE_URL });
-if (process.env.TEST_DATABASE_URL) {
-  // start from an empty table
-  for (const a of await app.locals.store.list()) await app.locals.store.remove(a.slug);
+let server = null;
+let BASE = process.env.E2E_BASE_URL?.replace(/\/$/, '');
+if (!BASE) {
+  const app = await createApp({ dataDir, dev: false, databaseUrl: process.env.TEST_DATABASE_URL });
+  server = await new Promise((r) => {
+    const s = app.listen(0, () => r(s));
+  });
+  BASE = `http://localhost:${server.address().port}`;
 }
-const server = await new Promise((r) => {
-  const s = app.listen(0, () => r(s));
-});
-const BASE = `http://localhost:${server.address().port}`;
+// Start from an empty store.
+for (const a of await (await fetch(`${BASE}/api/airlines`)).json()) {
+  await fetch(`${BASE}/api/airlines/${a.slug}`, { method: 'DELETE' });
+}
 const shots = path.resolve('tests/screens');
 mkdirSync(shots, { recursive: true });
 
@@ -43,7 +48,7 @@ async function check(name, fn) {
 }
 async function cleanup(code) {
   await browser.close();
-  server.close();
+  server?.close();
   rmSync(dataDir, { recursive: true, force: true });
   process.exit(code);
 }

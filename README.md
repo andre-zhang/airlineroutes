@@ -24,6 +24,10 @@ Production: `npm run build && npm start`.
 
 Each airline lives at `/<slug>`; `/<slug>/view` is the network view.
 
+## Deploying to Vercel
+
+The API runs as a serverless function (`api/index.js`), and `vercel.json` routes `/api/*` to it and every other path to the app. Vercel has no writable disk, so set `DATABASE_URL` (Neon) in the project's environment variables. `/api/health` reports whether storage is reachable.
+
 ## Adding routes quickly
 
 - Routes are two-way: `LHR–JFK` covers both directions with the same schedule.

@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import pg from 'pg';
 
 export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const RESERVED = new Set(['api', 'assets', 'src', 'node_modules', '@vite', '@fs', '@id', '@react-refresh']);
@@ -173,7 +174,6 @@ export function createPgStore(databaseUrl) {
   const pool = () => {
     if (!poolPromise) {
       poolPromise = (async () => {
-        const { default: pg } = await import('pg');
         const local = /@(localhost|127\.0\.0\.1)[:/]/.test(databaseUrl) || databaseUrl.includes('host=/');
         const p = new pg.Pool({
           connectionString: databaseUrl,
