@@ -31,11 +31,10 @@ The API runs as a serverless function (`api/index.js`), and `vercel.json` routes
 ## Adding routes
 
 - Routes are two-way: `LHR–JFK` covers both directions with the same schedule.
-- Quick add bar: the origin remembers the last one you used. Type a destination and press Enter to add it; press Tab instead to set frequency/aircraft first.
-- A new or clicked route opens in the side panel (drag its left edge to resize). Each flight gets its own aircraft, with "Apply to all".
-- Seasonal extra flights are set per route in the panel, using the seasons from the Seasons tab.
+- All editing happens in the side panel (drag its left edge to resize). With nothing selected it shows the New route form: the origin remembers the last one you used; set flights, per-flight aircraft and seasonal extras, then Add route. Enter in To, then Enter again, adds it.
+- Click a route in the table or map to edit it in the same panel; "+ New route" goes back to the form.
 - Click a city on the map to highlight its routes; click it again or the map background to clear.
-- Batch edit: tick routes in the table to set aircraft or frequency, or delete them together.
+- Batch edit: tick routes in the table; the panel switches to batch actions.
 - Undo/redo: Ctrl+Z / Ctrl+Shift+Z.
 
 ## Tests

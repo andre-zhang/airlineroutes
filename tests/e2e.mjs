@@ -71,7 +71,7 @@ await check('home loads and creates airline', async () => {
   await page.getByRole('button', { name: 'Create' }).click();
   await page.waitForURL(`${BASE}/northwind-air`);
   await page.locator('.map svg path.land').waitFor({ state: 'attached' });
-  await page.getByText('No aircraft in the fleet yet.').waitFor();
+  await page.getByRole('link', { name: 'Add aircraft to the fleet' }).waitFor();
 });
 
 await check('duplicate slug is rejected', async () => {
@@ -130,44 +130,55 @@ await check('details: code, hubs, colour, units', async () => {
   await shot('details');
 });
 
-await check('quick add: hub prefilled, Enter in To adds route and opens editor', async () => {
+const addRoute = async () => {
+  // Enter in To picks the airport and moves focus to "Add route"; Enter again adds.
+  await qaTo().press('Enter');
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Add route');
+  await page.keyboard.press('Enter');
+};
+const np = () => page.locator('.new-route');
+
+await check('new route: hub prefilled, Enter twice adds, form stays open', async () => {
   await page.getByRole('link', { name: 'Routes' }).click();
+  await np().locator('.panel-title', { hasText: 'New route' }).waitFor();
   assert.match(await qaFrom().inputValue(), /^LHR/);
   await qaTo().fill('JFK');
   await page.locator('.ac-list li').first().waitFor();
-  await qaTo().press('Enter');
+  await addRoute();
   await page.getByText('Added LHR–JFK').waitFor();
   assert.equal(await routeCount(), 1);
-  // the new route opens in the side panel
-  await page.locator('.editor-panel h3', { hasText: 'LHR ⇄ JFK' }).waitFor();
-  // focus stays in To, cleared
+  // the form stays ready for the next destination
   assert.equal(await qaTo().inputValue(), '');
   assert.ok(await qaTo().evaluate((el) => el === document.activeElement));
   for (const q of ['paris cdg', 'tokyo haneda', 'dubai', 'singapore changi']) {
     await qaTo().fill(q);
     await page.locator('.ac-list li').first().waitFor();
-    await qaTo().press('Enter');
+    await addRoute();
+    await page.getByText(/^Added LHR–/).waitFor();
   }
+  await page.getByText('Added LHR–SIN').waitFor();
   assert.equal(await routeCount(), 5);
-  await page.locator('.editor-panel h3', { hasText: 'LHR ⇄ SIN' }).waitFor();
   await saved();
   const a = await api('northwind-air');
   assert.deepEqual(a.routes.map((r) => `${r.from}-${r.to}`), ['LHR-JFK', 'LHR-CDG', 'LHR-HND', 'LHR-DXB', 'LHR-SIN']);
+  // no explanatory clutter / second menu
+  assert.equal(await page.locator('.quick-add').count(), 0);
 });
 
-await check('quick add: duplicates and same-airport rejected', async () => {
+await check('new route: duplicates rejected with link to existing', async () => {
   await qaTo().fill('JFK');
   await page.locator('.ac-list li').first().waitFor();
   await qaTo().press('Enter');
-  await page.getByText('LHR–JFK already exists').waitFor();
-  assert.equal(await routeCount(), 5);
-  // duplicate opens the existing route editor
-  await page.locator('.editor-panel h3', { hasText: 'LHR ⇄ JFK' }).waitFor();
+  await page.getByText('LHR–JFK exists.').waitFor();
+  assert.ok(await np().getByRole('button', { name: 'Add route' }).isDisabled());
+  await np().getByRole('button', { name: 'Open' }).click();
+  await page.locator('.editor-panel .panel-title', { hasText: 'LHR ⇄ JFK' }).waitFor();
   await page.getByRole('button', { name: 'Close editor' }).click();
-  assert.equal(await page.locator('.editor-panel').count(), 0);
+  await np().waitFor();
+  assert.equal(await routeCount(), 5);
 });
 
-await check('quick add: change origin, frequency, aircraft, no return', async () => {
+await check('new route: per-flight aircraft chosen before adding', async () => {
   await qaFrom().fill('manchester');
   await page.locator('.ac-list li').first().waitFor();
   await qaFrom().press('Enter');
@@ -175,16 +186,20 @@ await check('quick add: change origin, frequency, aircraft, no return', async ()
   await qaTo().fill('dublin');
   await page.locator('.ac-list li').first().waitFor();
   await qaTo().press('Tab'); // pick without adding
-  await page.locator('.quick-add input[aria-label=Flights]').fill('4');
-  await page.locator('.quick-add select[aria-label=Aircraft]').selectOption({ label: 'Dash 8-400' });
-  await page.locator('.quick-add button[type=submit]').click();
+  await np().locator('input[aria-label=Flights]').first().fill('4');
+  assert.equal(await np().locator('.run').count(), 4);
+  await np().locator('select[aria-label="Aircraft for all flights"]').selectOption({ label: 'Dash 8-400' });
+  await np().getByRole('button', { name: 'Apply to all' }).click();
+  await np().getByLabel('Daily flight 4 aircraft').selectOption({ label: 'A320neo' });
+  // route facts appear as soon as both ends are set
+  assert.match(await np().locator('.facts').innerText(), /Distance/);
+  await np().getByRole('button', { name: 'Add route' }).click();
   await page.getByText('Added MAN–DUB').waitFor();
   assert.equal(await routeCount(), 6);
-  const a = await api('northwind-air');
   await saved();
   const r = (await api('northwind-air')).routes.find((x) => x.from === 'MAN' && x.to === 'DUB');
-  assert.deepEqual(r.base, { count: 4, per: 'day', runs: ['dash8-400', 'dash8-400', 'dash8-400', 'dash8-400'] });
-  void a;
+  assert.deepEqual(r.base, { count: 4, per: 'day', runs: ['dash8-400', 'dash8-400', 'dash8-400', 'a320neo'] });
+  await shot('new-route');
 });
 
 await check('table shows distance, block time and range warning', async () => {
@@ -197,7 +212,7 @@ await check('table shows distance, block time and range warning', async () => {
   assert.doesNotMatch(await page.locator('tr.route-row', { hasText: 'LHR ⇄ CDG' }).innerText(), /range/);
 });
 
-await check('quick add: origin is remembered after reload', async () => {
+await check('new route: origin remembered after reload, seasonal added up front', async () => {
   assert.match(await qaFrom().inputValue(), /^MAN/);
   await page.reload();
   await qaFrom().waitFor();
@@ -205,38 +220,49 @@ await check('quick add: origin is remembered after reload', async () => {
   await qaTo().fill('chicago ohare');
   await page.locator('.ac-list li').first().waitFor();
   await qaTo().press('Tab');
-  await page.locator('.quick-add input[aria-label=Flights]').fill('5');
-  await page.locator('.quick-add select[aria-label=Per]').selectOption('week');
-  await page.locator('.quick-add select[aria-label=Aircraft]').selectOption({ label: 'B777-300ER' });
-  await page.locator('.quick-add button[type=submit]').click();
+  await np().locator('input[aria-label=Flights]').first().fill('5');
+  await np().locator('select[aria-label=Per]').first().selectOption('week');
+  await np().locator('select[aria-label="Aircraft for all flights"]').selectOption({ label: 'B777-300ER' });
+  await np().getByRole('button', { name: 'Apply to all' }).click();
+  await np().getByRole('button', { name: '+ Seasonal flights' }).click();
+  await np().locator('.supplement input[aria-label=Flights]').fill('2');
+  await np().getByRole('button', { name: 'Add route' }).click();
   await page.getByText('Added MAN–ORD').waitFor();
-  // more routes from London
+  // more routes from London, 1/day
   await qaFrom().fill('LHR');
   await page.locator('.ac-list li').first().waitFor();
   await qaFrom().press('Enter');
-  await page.locator('.quick-add input[aria-label=Flights]').fill('1');
-  await page.locator('.quick-add select[aria-label=Per]').selectOption('day');
+  await np().getByRole('button', { name: /^Remove/ }).click();
+  await np().locator('select[aria-label=Per]').first().selectOption('day');
   for (const [q, ac, n] of [['LAX', 'B787-9', 1], ['sydney', 'A320neo', 1], ['boston', 'A320neo', 2], ['amsterdam', 'A320neo', 1]]) {
-    await page.locator('.quick-add input[aria-label=Flights]').fill(String(n));
-    await page.locator('.quick-add select[aria-label=Aircraft]').selectOption({ label: ac });
+    await np().locator('input[aria-label=Flights]').first().fill(String(n));
+    for (let i = 1; i <= n; i++) await np().getByLabel(`Daily flight ${i} aircraft`).selectOption({ label: ac });
     await qaTo().fill(q);
     await page.locator('.ac-list li').first().waitFor();
-    await qaTo().press('Enter');
+    await addRoute();
+    await page.getByText(new RegExp(`^Added LHR–`)).waitFor();
   }
+  await page.getByText('Added LHR–AMS').waitFor();
   assert.equal(await routeCount(), 11);
   await saved();
   const a = await api('northwind-air');
   const ord = a.routes.find((r) => r.from === 'MAN' && r.to === 'ORD');
   assert.deepEqual(ord.base, { count: 5, per: 'week', runs: Array(5).fill('b777-300er') });
-  assert.equal(await page.getByText('Bulk add').count(), 0);
+  assert.equal(ord.supplements.length, 1);
+  assert.equal(ord.supplements[0].count, 2);
+  assert.equal(a.routes.find((r) => r.to === 'AMS').supplements.length, 0);
+  assert.deepEqual(a.routes.find((r) => r.to === 'BOS').base.runs, ['a320neo', 'a320neo']);
+  // the ORD seasonal extra is removed again so later counts hold
+  await page.locator('tr.route-row', { hasText: 'MAN ⇄ ORD' }).click();
+  await page.locator('.route-editor').getByRole('button', { name: /^Remove/ }).click();
   await page.getByRole('button', { name: 'Close editor' }).click();
   await shot('routes');
 });
 
 await check('route editor: frequency, per-run aircraft, apply to all', async () => {
   await page.locator('tr.route-row', { hasText: 'LHR ⇄ JFK' }).click();
+  await page.locator('.editor-panel .panel-title', { hasText: 'LHR ⇄ JFK' }).waitFor();
   const ed = page.locator('.editor-panel .route-editor');
-  await ed.waitFor();
   // one flight: no "apply to all" row
   assert.equal(await ed.locator('.service').first().getByRole('button', { name: 'Apply to all' }).count(), 0);
   await ed.locator('.service').first().locator('input[aria-label=Flights]').fill('3');
@@ -269,13 +295,13 @@ await check('route editor: frequency, per-run aircraft, apply to all', async () 
 
 await check('route editor: seasonal supplements', async () => {
   const ed = page.locator('.route-editor');
-  await ed.getByText('Seasonal extra flights').waitFor();
-  await ed.getByRole('button', { name: '+ Add seasonal flights' }).click();
+  await ed.locator('h4.bar', { hasText: 'Seasonal' }).waitFor();
+  await ed.getByRole('button', { name: '+ Seasonal flights' }).click();
   await ed.locator('.supplement').waitFor();
   assert.equal(await ed.locator('.supplement select[aria-label=Season]').inputValue(), 'summer');
   await ed.locator('.supplement input[aria-label=Flights]').fill('2');
   await ed.locator('.supplement').getByLabel('Daily flight 2 aircraft').selectOption({ label: 'B787-9' });
-  await ed.getByRole('button', { name: '+ Add seasonal flights' }).click();
+  await ed.getByRole('button', { name: '+ Seasonal flights' }).click();
   assert.equal(await ed.locator('.supplement').count(), 2);
   assert.equal(await ed.locator('.supplement select[aria-label=Season]').nth(1).inputValue(), 'winter-holidays');
   await ed.locator('.supplement').nth(1).getByRole('button', { name: /^Remove/ }).click();
@@ -290,11 +316,11 @@ await check('route editor: seasonal supplements', async () => {
 
 await check('route editor: change endpoints, guard duplicates', async () => {
   const ed = page.locator('.route-editor');
-  const dest = ed.getByRole('combobox', { name: 'Route destination' });
+  const dest = ed.getByRole('combobox', { name: 'To', exact: true });
   await dest.fill('CDG');
   await page.locator('.ac-list li').first().waitFor();
   await dest.press('Enter');
-  await ed.getByText('LHR–CDG already exists').waitFor();
+  await ed.getByText('LHR–CDG exists').waitFor();
   await dest.fill('newark');
   await page.locator('.ac-list li').first().waitFor();
   await dest.press('Enter');
@@ -324,8 +350,8 @@ await check('map: arcs, airports and tooltip', async () => {
   assert.match(await page.locator('.tooltip').innerText(), /7h 31m · B777-300ER/);
   await page.getByRole('button', { name: 'Close editor' }).click();
   await hit.dispatchEvent('click');
-  await page.locator('.route-editor').waitFor();
-  assert.equal(await page.locator('.route-editor').getByRole('combobox', { name: 'Route destination' }).inputValue(), 'JFK New York');
+  await page.locator('.editor-panel .panel-title', { hasText: 'LHR ⇄ JFK' }).waitFor();
+  assert.equal(await page.locator('.route-editor').getByRole('combobox', { name: 'To', exact: true }).inputValue(), 'JFK New York');
   await page.getByRole('button', { name: 'Close editor' }).click();
   await page.mouse.move(5, 500);
   // zoom buttons work without errors
@@ -346,7 +372,7 @@ await check('map: labels only on hover; clicking a city highlights its routes', 
   assert.equal(await page.locator('.map .arc.focus').count(), 2); // MAN-DUB, MAN-ORD
   assert.equal(await page.locator('.map .arc.dim').count(), 9);
   assert.equal(await routeCount(), 2);
-  await page.getByText('Routes from MAN').waitFor();
+  await page.locator('.chip', { hasText: 'MAN' }).waitFor();
   await shot('focus');
   await man.dispatchEvent('click', { bubbles: true }); // click again clears
   assert.equal(await page.locator('.map .arc.dim').count(), 0);
@@ -396,7 +422,7 @@ await check('batch: set aircraft, delete, undo/redo', async () => {
   await saved();
   let a = await api('northwind-air');
   assert.deepEqual(a.routes.find((r) => r.to === 'CDG').base.runs, ['a321xlr']);
-  await page.locator('.batch').getByRole('button', { name: 'Delete' }).click();
+  await page.locator('.batch').getByRole('button', { name: 'Delete 2 routes' }).click();
   assert.equal(await routeCount(), 9);
   await page.keyboard.press('Control+z');
   assert.equal(await routeCount(), 11);
@@ -519,7 +545,8 @@ await check('fast edits all persist (autosave race)', async () => {
   for (const q of ['berlin', 'rome fiumicino', 'madrid', 'lisbon', 'athens']) {
     await qaTo().fill(q);
     await page.locator('.ac-list li').first().waitFor();
-    await qaTo().press('Enter');
+    await addRoute();
+    await page.getByText(/^Added LHR–/).waitFor();
   }
   await page.goto(`${BASE}/`); // navigate away immediately
   await page.waitForTimeout(800);

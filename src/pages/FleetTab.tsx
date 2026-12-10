@@ -38,7 +38,7 @@ export function FleetTab({ airline, update }: { airline: Airline; update: Update
       <section>
         <h2>Fleet</h2>
         {fleet.length === 0 ? (
-          <p className="muted">No aircraft yet. Add types from the catalogue below.</p>
+          <p className="muted">No aircraft.</p>
         ) : (
           <table className="list">
             <thead>

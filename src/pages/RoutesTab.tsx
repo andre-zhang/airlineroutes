@@ -5,14 +5,13 @@ import type { Update } from './AirlinePage';
 import { RouteMap } from '../components/RouteMap';
 import { AirportInput, type AirportInputHandle } from '../components/AirportInput';
 import { AircraftSelect, FrequencyInput, ServiceEditor } from '../components/ServiceEditor';
-import { aircraftLabel } from '../lib/aircraft';
+import { aircraftById, aircraftLabel } from '../lib/aircraft';
 import { formatDistance, formatDuration, blockMinutes } from '../lib/geo';
 import {
   aircraftMix, formatMonths, formatService, makeService, newRoute, routeKey, routeStats, uid,
   weeklyFlights, weeklySeats, type RouteStats,
 } from '../lib/schedule';
 import { linkHandler } from '../router';
-import { aircraftById } from '../lib/aircraft';
 
 type SortKey = 'added' | 'route' | 'distance' | 'weekly';
 
@@ -72,6 +71,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
 
   const existing = useMemo(() => new Map(airline.routes.map((r) => [routeKey(r.from, r.to), r.id])), [airline.routes]);
   const selected = airline.routes.find((r) => r.id === selectedId) || null;
+  const checkedIds = useMemo(() => new Set([...checked].filter((id) => airline.routes.some((r) => r.id === id))), [checked, airline.routes]);
 
   const rows = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -116,11 +116,6 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
   const setRoute = (id: string, fn: (r: Route) => Route) =>
     update((a) => ({ ...a, routes: a.routes.map((r) => (r.id === id ? fn(r) : r)) }));
 
-  const addRoute = (route: Route) => {
-    update((a) => ({ ...a, routes: [...a.routes, route] }));
-    setSelectedId(route.id);
-  };
-
   const deleteRoutes = (ids: Set<string>) => {
     update((a) => ({ ...a, routes: a.routes.filter((r) => !ids.has(r.id)) }));
     setChecked(new Set());
@@ -128,6 +123,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
   };
 
   const select = (id: string | null) => {
+    setChecked(new Set());
     setSelectedId(id);
     if (id) requestAnimationFrame(() => document.getElementById(`route-${id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
   };
@@ -143,11 +139,38 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
   );
 
   const allChecked = rows.length > 0 && rows.every(({ r }) => checked.has(r.id));
-  const fleetEmpty = airline.fleet.length === 0;
-  const focusAirport = focus ? db.byCode.get(focus) : undefined;
+
+  let panelBody: React.ReactNode;
+  if (checkedIds.size > 0) {
+    panelBody = <BatchPanel airline={airline} ids={checkedIds} update={update} onDelete={() => deleteRoutes(checkedIds)} onClear={() => setChecked(new Set())} />;
+  } else if (selected) {
+    panelBody = (
+      <EditRoutePanel
+        key={selected.id}
+        route={selected}
+        airline={airline}
+        db={db}
+        stats={stats.get(selected.id) || null}
+        existing={existing}
+        onChange={(fn) => setRoute(selected.id, fn)}
+        onDelete={() => deleteRoutes(new Set([selected.id]))}
+        onClose={() => setSelectedId(null)}
+      />
+    );
+  } else {
+    panelBody = (
+      <NewRoutePanel
+        airline={airline}
+        db={db}
+        existing={existing}
+        onAdd={(r) => update((a) => ({ ...a, routes: [...a.routes, r] }))}
+        onOpen={select}
+      />
+    );
+  }
 
   return (
-    <div className="routes-page" style={{ gridTemplateColumns: selected ? `minmax(0, 1fr) ${panel.width}px` : 'minmax(0, 1fr)' }}>
+    <div className="routes-page" style={{ gridTemplateColumns: `minmax(0, 1fr) ${panel.width}px` }}>
       <div className="routes-main">
         <RouteMap
           db={db}
@@ -165,24 +188,11 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
         />
 
         <section className="panel">
-          {fleetEmpty && (
-            <p className="notice">
-              No aircraft in the fleet yet.{' '}
-              <a href={`/${airline.slug}/fleet`} onClick={linkHandler(`/${airline.slug}/fleet`)}>
-                Add aircraft
-              </a>{' '}
-              to assign them to routes.
-            </p>
-          )}
-          <QuickAdd airline={airline} db={db} existing={existing} onAdd={addRoute} onDuplicate={select} />
-        </section>
-
-        <section className="panel">
           <div className="table-head">
-            <input className="filter" placeholder="Filter routes" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter routes" />
+            <input className="filter" placeholder="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter routes" />
             {focus && (
               <span className="chip">
-                Routes from <b className="mono">{focus}</b> {focusAirport?.city}
+                <b className="mono">{focus}</b> {db.byCode.get(focus)?.city}
                 <button className="link" aria-label="Clear airport" onClick={() => setFocus(null)}>
                   ×
                 </button>
@@ -192,10 +202,9 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
               {airline.routes.length} routes · {totals.airports} airports · {totals.flights.toLocaleString()} flights/wk ·{' '}
               {totals.seats.toLocaleString()} seats/wk
             </span>
-            {checked.size > 0 && <BatchBar airline={airline} ids={checked} update={update} onDelete={() => deleteRoutes(checked)} onClear={() => setChecked(new Set())} />}
           </div>
-          {airline.routes.length === 0 ? (
-            <p className="muted empty">No routes yet.</p>
+          {rows.length === 0 ? (
+            <p className="muted empty">No routes.</p>
           ) : (
             <table className="routes">
               <thead>
@@ -215,13 +224,13 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
                   {sortHeader('weekly', 'Each way')}
                   <th>Aircraft</th>
                   <th>Seasonal</th>
-                  {sortHeader('added', 'Added', 'num')}
+                  {sortHeader('added', '#', 'num')}
                 </tr>
               </thead>
               <tbody>
                 {rows.map(({ r, i }) => {
                   const st = stats.get(r.id);
-                  const open = selectedId === r.id;
+                  const open = selectedId === r.id && checkedIds.size === 0;
                   const a = db.byCode.get(r.from);
                   const b = db.byCode.get(r.to);
                   const mix = aircraftMix(r.base);
@@ -230,7 +239,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
                       key={r.id}
                       id={`route-${r.id}`}
                       className={`route-row${open ? ' open' : ''}${checked.has(r.id) ? ' checked' : ''}`}
-                      onClick={() => setSelectedId(open ? null : r.id)}
+                      onClick={() => select(open ? null : r.id)}
                     >
                       <td className="check" onClick={(e) => e.stopPropagation()}>
                         <input
@@ -276,251 +285,81 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
               </tbody>
             </table>
           )}
-          {focus && rows.length === 0 && <p className="muted empty">No routes from {focus}.</p>}
         </section>
       </div>
 
-      {selected && (
-        <aside className="editor-panel" aria-label="Route editor">
-          <div
-            className="resizer"
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize editor"
-            tabIndex={0}
-            onPointerDown={panel.startDrag}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowLeft') panel.nudge(20);
-              if (e.key === 'ArrowRight') panel.nudge(-20);
-            }}
-          />
-          <RouteEditor
-            key={selected.id}
-            route={selected}
-            airline={airline}
-            db={db}
-            stats={stats.get(selected.id) || null}
-            existing={existing}
-            onChange={(fn) => setRoute(selected.id, fn)}
-            onDelete={() => deleteRoutes(new Set([selected.id]))}
-            onClose={() => setSelectedId(null)}
-          />
-        </aside>
-      )}
+      <aside className="editor-panel" aria-label="Route editor">
+        <div
+          className="resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize editor"
+          tabIndex={0}
+          onPointerDown={panel.startDrag}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowLeft') panel.nudge(20);
+            if (e.key === 'ArrowRight') panel.nudge(-20);
+          }}
+        />
+        {panelBody}
+      </aside>
     </div>
   );
 }
 
-function QuickAdd({
-  airline,
-  db,
-  existing,
-  onAdd,
-  onDuplicate,
-}: {
-  airline: Airline;
-  db: AirportDb;
-  existing: Map<string, string>;
-  onAdd: (r: Route) => void;
-  onDuplicate: (id: string) => void;
-}) {
-  const originKey = `airlineroutes:lastOrigin:${airline.slug}`;
-  const [from, setFrom] = useState(() => {
-    // Last origin used in this browser, else the origin of the newest route, else the main hub.
-    const last = localStorage.getItem(originKey);
-    if (last && db.byCode.has(last)) return last;
-    const newest = airline.routes[airline.routes.length - 1];
-    return newest?.from || airline.hubs[0] || '';
-  });
-  // Remember the origin for next time.
-  useEffect(() => {
-    if (from) localStorage.setItem(originKey, from);
-  }, [from, originKey]);
-  const [to, setTo] = useState('');
-  const [count, setCount] = useState(1);
-  const [per, setPer] = useState<Per>('day');
-  const [aircraft, setAircraft] = useState(airline.fleet[0] || '');
-  const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null);
-  const fromRef = useRef<AirportInputHandle>(null);
-  const toRef = useRef<AirportInputHandle>(null);
+// ---- Shared route form ---------------------------------------------------
 
-  // Keep aircraft valid if the fleet changes.
-  const ac = airline.fleet.includes(aircraft) ? aircraft : airline.fleet[0] || '';
-  const km = (() => {
-    const a = db.byCode.get(from);
-    const b = db.byCode.get(to);
-    if (!a || !b) return undefined;
-    return routeStats(newRoute(from, to, makeService(1, 'day')), db)?.km;
-  })();
-
-  function add(toCode = to) {
-    if (!from) {
-      setMsg({ text: 'Pick an origin', error: true });
-      fromRef.current?.focus();
-      return;
-    }
-    if (!toCode) {
-      setMsg({ text: 'Pick a destination', error: true });
-      toRef.current?.focus();
-      return;
-    }
-    if (from === toCode) {
-      setMsg({ text: 'Origin and destination are the same', error: true });
-      return;
-    }
-    const dup = existing.get(routeKey(from, toCode));
-    if (dup) {
-      onDuplicate(dup);
-      setMsg({ text: `${from}–${toCode} already exists`, error: true });
-    } else {
-      onAdd(newRoute(from, toCode, makeService(count, per, ac)));
-      setMsg({ text: `Added ${from}–${toCode}` });
-    }
-    setTo('');
-    toRef.current?.clear();
-    toRef.current?.focus();
-  }
-
-  const onKey = (e: React.KeyboardEvent<HTMLElement>) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      add();
-    }
-  };
-
-  return (
-    <form
-      className="quick-add"
-      onSubmit={(e) => {
-        e.preventDefault();
-        add();
-      }}
-    >
-      <AirportInput
-        ref={fromRef}
-        db={db}
-        value={from}
-        onChange={setFrom}
-        exclude={to}
-        placeholder="From"
-        aria-label="From"
-        onPicked={(_, via) => via !== 'tab' && toRef.current?.focus()}
-        onSubmit={() => toRef.current?.focus()}
-      />
-      <span className="arrow">⇄</span>
-      <AirportInput
-        ref={toRef}
-        db={db}
-        value={to}
-        onChange={setTo}
-        exclude={from}
-        placeholder="To — city, airport or code"
-        aria-label="To"
-        onPicked={(iata, via) => via === 'enter' && add(iata)}
-        onSubmit={() => add()}
-      />
-      <FrequencyInput
-        count={count}
-        per={per}
-        onChange={(c, p) => {
-          setCount(c);
-          setPer(p);
-        }}
-        onKeyDown={onKey}
-      />
-      <AircraftSelect fleet={airline.fleet} value={ac} onChange={setAircraft} km={km} aria-label="Aircraft" emptyLabel="No aircraft" onKeyDown={onKey} />
-      <button className="primary" type="submit">
-        Add
-      </button>
-      <span className={`qa-msg ${msg?.error ? 'error' : 'muted'}`} aria-live="polite">
-        {msg?.text}
-      </span>
-    </form>
-  );
-}
-
-function BatchBar({ airline, ids, update, onDelete, onClear }: { airline: Airline; ids: Set<string>; update: Update; onDelete: () => void; onClear: () => void }) {
-  const [ac, setAc] = useState(airline.fleet[0] || '');
-  const [count, setCount] = useState(1);
-  const [per, setPer] = useState<Per>('day');
-  const apply = (fn: (r: Route) => Route) => update((a) => ({ ...a, routes: a.routes.map((r) => (ids.has(r.id) ? fn(r) : r)) }));
-  return (
-    <span className="batch">
-      <b>{ids.size} selected</b>
-      <AircraftSelect fleet={airline.fleet} value={ac} onChange={setAc} aria-label="Batch aircraft" emptyLabel="(none)" />
-      <button type="button" onClick={() => apply((r) => ({ ...r, base: { ...r.base, runs: r.base.runs.map(() => ac) } }))}>
-        Set aircraft
-      </button>
-      <FrequencyInput count={count} per={per} onChange={(c, p) => { setCount(c); setPer(p); }} />
-      <button
-        type="button"
-        onClick={() =>
-          apply((r) => {
-            const fill = aircraftMix(r.base)[0]?.id || '';
-            const runs = Array.from({ length: count }, (_, i) => r.base.runs[i] ?? fill);
-            return { ...r, base: { count, per, runs } };
-          })
-        }
-      >
-        Set frequency
-      </button>
-      <button type="button" className="danger" onClick={onDelete}>
-        Delete
-      </button>
-      <button type="button" className="link" onClick={onClear}>
-        Clear
-      </button>
-    </span>
-  );
-}
-
-function RouteEditor({
+function RouteForm({
   route,
   airline,
   db,
   stats,
-  existing,
   onChange,
-  onDelete,
-  onClose,
+  onEndpoint,
+  endpointError,
+  fromRef,
+  toRef,
+  onToPicked,
 }: {
   route: Route;
   airline: Airline;
   db: AirportDb;
   stats: RouteStats | null;
-  existing: Map<string, string>;
   onChange: (fn: (r: Route) => Route) => void;
-  onDelete: () => void;
-  onClose: () => void;
+  onEndpoint: (which: 'from' | 'to', code: string) => void;
+  endpointError?: React.ReactNode;
+  fromRef?: React.RefObject<AirportInputHandle | null>;
+  toRef?: React.RefObject<AirportInputHandle | null>;
+  onToPicked?: (via: 'enter' | 'tab' | 'click') => void;
 }) {
-  const [endpointError, setEndpointError] = useState('');
   const km = stats?.km;
   const mixIds = [...new Set([...route.base.runs, ...route.supplements.flatMap((s) => s.runs)].filter(Boolean))];
-
-  const setEndpoint = (which: 'from' | 'to', code: string) => {
-    if (!code) return;
-    const next = { from: route.from, to: route.to, [which]: code };
-    if (next.from === next.to) return setEndpointError('Origin and destination are the same');
-    if (existing.has(routeKey(next.from, next.to)) && routeKey(next.from, next.to) !== routeKey(route.from, route.to))
-      return setEndpointError(`${next.from}–${next.to} already exists`);
-    setEndpointError('');
-    onChange((r) => ({ ...r, ...next }));
-  };
+  const fallbackAircraft = aircraftMix(route.base)[0]?.id || airline.fleet[0] || '';
 
   return (
-    <div className="route-editor" onKeyDown={(e) => e.key === 'Escape' && (e.target as HTMLElement).tagName !== 'INPUT' && onClose()}>
-      <div className="re-head">
-        <h3 className="mono">
-          {route.from} ⇄ {route.to}
-        </h3>
-        <button type="button" className="link" onClick={onClose} aria-label="Close editor">
-          Close
-        </button>
-      </div>
+    <div className="route-form">
       <div className="re-endpoints">
-        <AirportInput key={`f-${route.from}`} db={db} value={route.from} onChange={(c) => setEndpoint('from', c)} aria-label="Route origin" />
+        <AirportInput
+          ref={fromRef}
+          db={db}
+          value={route.from}
+          onChange={(c) => onEndpoint('from', c)}
+          exclude={route.to}
+          placeholder="From"
+          aria-label="From"
+          onPicked={(_, via) => via !== 'tab' && toRef?.current?.focus()}
+        />
         <span className="arrow">⇄</span>
-        <AirportInput key={`t-${route.to}`} db={db} value={route.to} onChange={(c) => setEndpoint('to', c)} aria-label="Route destination" />
+        <AirportInput
+          ref={toRef}
+          db={db}
+          value={route.to}
+          onChange={(c) => onEndpoint('to', c)}
+          exclude={route.from}
+          placeholder="To"
+          aria-label="To"
+          onPicked={(_, via) => onToPicked?.(via)}
+        />
       </div>
       {endpointError && <p className="error">{endpointError}</p>}
 
@@ -528,13 +367,10 @@ function RouteEditor({
         <dl className="facts">
           <div>
             <dt>Distance</dt>
-            <dd>
-              {formatDistance(stats.km, airline.units)}
-              {airline.units !== 'km' && <span className="muted"> · {formatDistance(stats.km, 'km')}</span>}
-            </dd>
+            <dd>{formatDistance(stats.km, airline.units)}</dd>
           </div>
           <div>
-            <dt>Est. block time</dt>
+            <dt>Block time</dt>
             <dd>
               {mixIds.length
                 ? mixIds.map((id) => (
@@ -546,27 +382,32 @@ function RouteEditor({
             </dd>
           </div>
           <div>
-            <dt>Weekly, year-round</dt>
+            <dt>Weekly each way</dt>
             <dd>
-              {weeklyFlights(route.base)} flights · {weeklySeats(route.base).toLocaleString()} seats, each way
+              {weeklyFlights(route.base)} flights · {weeklySeats(route.base).toLocaleString()} seats
             </dd>
           </div>
           {stats.outOfRange.length > 0 && (
             <div className="warn-text">
-              <dt>Range</dt>
-              <dd>
-                {stats.outOfRange.map((a) => `${a.model} (${a.rangeKm.toLocaleString()} km)`).join(', ')} can't fly this nonstop
-              </dd>
+              <dt>Out of range</dt>
+              <dd>{stats.outOfRange.map((a) => a.model).join(', ')}</dd>
             </div>
           )}
         </dl>
       )}
 
-      <h4>Year-round flights</h4>
+      {airline.fleet.length === 0 && (
+        <p className="error">
+          <a href={`/${airline.slug}/fleet`} onClick={linkHandler(`/${airline.slug}/fleet`)}>
+            Add aircraft to the fleet
+          </a>
+        </p>
+      )}
+
+      <h4 className="bar">Year-round</h4>
       <ServiceEditor service={route.base} fleet={airline.fleet} km={km} onChange={(base) => onChange((r) => ({ ...r, base }))} />
 
-      <h4>Seasonal extra flights</h4>
-      <p className="muted hint">Added on top of the year-round flights during a season.</p>
+      <h4 className="bar">Seasonal</h4>
       {route.supplements.map((s) => {
         const season = airline.seasons.find((x) => x.id === s.seasonId);
         return (
@@ -615,33 +456,233 @@ function RouteEditor({
                 {
                   id: uid(),
                   seasonId: (airline.seasons.find((x) => !r.supplements.some((s) => s.seasonId === x.id)) || airline.seasons[0]).id,
-                  ...makeService(1, r.base.per, aircraftMix(r.base)[0]?.id || airline.fleet[0] || ''),
+                  ...makeService(1, r.base.per, fallbackAircraft),
                 },
               ],
             }))
           }
         >
-          + Add seasonal flights
+          + Seasonal flights
         </button>
       ) : (
-        <p className="muted">
-          No seasons defined.{' '}
-          <a href={`/${airline.slug}/seasons`} onClick={linkHandler(`/${airline.slug}/seasons`)}>
-            Add one
-          </a>
-        </p>
+        <a href={`/${airline.slug}/seasons`} onClick={linkHandler(`/${airline.slug}/seasons`)}>
+          Add a season
+        </a>
       )}
-      {airline.seasons.length > 0 && (
-        <p className="muted hint after">
-          <a href={`/${airline.slug}/seasons`} onClick={linkHandler(`/${airline.slug}/seasons`)}>
-            Edit seasons
-          </a>
-        </p>
-      )}
+    </div>
+  );
+}
 
+// ---- New route -----------------------------------------------------------
+
+function NewRoutePanel({
+  airline,
+  db,
+  existing,
+  onAdd,
+  onOpen,
+}: {
+  airline: Airline;
+  db: AirportDb;
+  existing: Map<string, string>;
+  onAdd: (r: Route) => void;
+  onOpen: (id: string) => void;
+}) {
+  const originKey = `airlineroutes:lastOrigin:${airline.slug}`;
+  const [draft, setDraft] = useState<Route>(() => {
+    // Last origin used in this browser, else the origin of the newest route, else the main hub.
+    const last = localStorage.getItem(originKey);
+    const newest = airline.routes[airline.routes.length - 1];
+    const from = last && db.byCode.has(last) ? last : newest?.from || airline.hubs[0] || '';
+    return newRoute(from, '', makeService(1, 'day', airline.fleet[0] || ''));
+  });
+  const [msg, setMsg] = useState('');
+  const fromRef = useRef<AirportInputHandle>(null);
+  const toRef = useRef<AirportInputHandle>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (draft.from) localStorage.setItem(originKey, draft.from);
+  }, [draft.from, originKey]);
+
+  // Keep aircraft valid when the fleet changes (e.g. first aircraft added).
+  useEffect(() => {
+    const ok = (id: string) => !!id && airline.fleet.includes(id);
+    if (draft.base.runs.every(ok) || !airline.fleet.length) return;
+    const fill = airline.fleet[0];
+    setDraft((d) => ({ ...d, base: { ...d.base, runs: d.base.runs.map((id) => (ok(id) ? id : fill)) } }));
+  }, [airline.fleet]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const stats = draft.from && draft.to ? routeStats(draft, db) : null;
+  const dupId = draft.from && draft.to ? existing.get(routeKey(draft.from, draft.to)) : undefined;
+
+  const add = () => {
+    if (!draft.from) return fromRef.current?.focus();
+    if (!draft.to) return toRef.current?.focus();
+    if (dupId) return;
+    onAdd({ ...draft, id: uid(), supplements: draft.supplements.map((s) => ({ ...s, id: uid() })) });
+    setMsg(`Added ${draft.from}–${draft.to}`);
+    // Keep origin and schedule for the next route.
+    setDraft((d) => ({ ...d, to: '' }));
+    toRef.current?.clear();
+    toRef.current?.focus();
+  };
+
+  return (
+    <form
+      className="route-editor new-route"
+      onSubmit={(e) => {
+        e.preventDefault();
+        add();
+      }}
+    >
+      <div className="panel-title">New route</div>
+      <RouteForm
+        route={draft}
+        airline={airline}
+        db={db}
+        stats={stats}
+        onChange={(fn) => setDraft(fn)}
+        onEndpoint={(which, code) => {
+          setMsg('');
+          setDraft((d) => ({ ...d, [which]: code }));
+        }}
+        endpointError={
+          dupId ? (
+            <>
+              {draft.from}–{draft.to} exists.{' '}
+              <button type="button" className="link" onClick={() => onOpen(dupId)}>
+                Open
+              </button>
+            </>
+          ) : undefined
+        }
+        fromRef={fromRef}
+        toRef={toRef}
+        onToPicked={(via) => via === 'enter' && requestAnimationFrame(() => addRef.current?.focus())}
+      />
+      <div className="re-footer">
+        <button ref={addRef} type="submit" className="primary" disabled={!draft.from || !draft.to || !!dupId}>
+          Add route
+        </button>
+        <span className="muted" aria-live="polite">
+          {msg}
+        </span>
+      </div>
+    </form>
+  );
+}
+
+// ---- Edit route ----------------------------------------------------------
+
+function EditRoutePanel({
+  route,
+  airline,
+  db,
+  stats,
+  existing,
+  onChange,
+  onDelete,
+  onClose,
+}: {
+  route: Route;
+  airline: Airline;
+  db: AirportDb;
+  stats: RouteStats | null;
+  existing: Map<string, string>;
+  onChange: (fn: (r: Route) => Route) => void;
+  onDelete: () => void;
+  onClose: () => void;
+}) {
+  const [endpointError, setEndpointError] = useState('');
+
+  const setEndpoint = (which: 'from' | 'to', code: string) => {
+    if (!code) return;
+    const next = { from: route.from, to: route.to, [which]: code };
+    if (next.from === next.to) return setEndpointError('Same airport');
+    if (existing.has(routeKey(next.from, next.to)) && routeKey(next.from, next.to) !== routeKey(route.from, route.to))
+      return setEndpointError(`${next.from}–${next.to} exists`);
+    setEndpointError('');
+    onChange((r) => ({ ...r, ...next }));
+  };
+
+  return (
+    <div className="route-editor">
+      <div className="panel-title">
+        <span className="mono">
+          {route.from} ⇄ {route.to}
+        </span>
+        <button type="button" className="title-btn" onClick={onClose} aria-label="Close editor">
+          + New route
+        </button>
+      </div>
+      <RouteForm
+        key={`${route.from}-${route.to}`}
+        route={route}
+        airline={airline}
+        db={db}
+        stats={stats}
+        onChange={onChange}
+        onEndpoint={setEndpoint}
+        endpointError={endpointError}
+      />
       <div className="re-footer">
         <button type="button" className="danger" onClick={onDelete}>
           Delete route
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---- Batch ---------------------------------------------------------------
+
+function BatchPanel({ airline, ids, update, onDelete, onClear }: { airline: Airline; ids: Set<string>; update: Update; onDelete: () => void; onClear: () => void }) {
+  const [ac, setAc] = useState(airline.fleet[0] || '');
+  const [count, setCount] = useState(1);
+  const [per, setPer] = useState<Per>('day');
+  const apply = (fn: (r: Route) => Route) => update((a) => ({ ...a, routes: a.routes.map((r) => (ids.has(r.id) ? fn(r) : r)) }));
+  return (
+    <div className="route-editor batch">
+      <div className="panel-title">
+        <span>{ids.size} selected</span>
+        <button type="button" className="title-btn" onClick={onClear}>
+          Clear
+        </button>
+      </div>
+      <h4 className="bar">Aircraft</h4>
+      <div className="field-row">
+        <AircraftSelect fleet={airline.fleet} value={ac} onChange={setAc} aria-label="Batch aircraft" emptyLabel="(none)" />
+        <button type="button" onClick={() => apply((r) => ({ ...r, base: { ...r.base, runs: r.base.runs.map(() => ac) } }))}>
+          Set aircraft
+        </button>
+      </div>
+      <h4 className="bar">Flights</h4>
+      <div className="field-row">
+        <FrequencyInput
+          count={count}
+          per={per}
+          onChange={(c, p) => {
+            setCount(c);
+            setPer(p);
+          }}
+        />
+        <button
+          type="button"
+          onClick={() =>
+            apply((r) => {
+              const fill = aircraftMix(r.base)[0]?.id || '';
+              const runs = Array.from({ length: count }, (_, i) => r.base.runs[i] ?? fill);
+              return { ...r, base: { count, per, runs } };
+            })
+          }
+        >
+          Set frequency
+        </button>
+      </div>
+      <div className="re-footer">
+        <button type="button" className="danger" onClick={onDelete}>
+          Delete {ids.size} {ids.size === 1 ? 'route' : 'routes'}
         </button>
       </div>
     </div>

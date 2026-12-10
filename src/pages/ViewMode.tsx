@@ -186,7 +186,7 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
           {focus && (
             <p className="focus-line">
               <span className="chip">
-                Routes from <b className="mono">{focus}</b> {db.byCode.get(focus)?.city}
+                <b className="mono">{focus}</b> {db.byCode.get(focus)?.city}
                 <button className="link" aria-label="Clear airport" onClick={() => setFocus(null)}>
                   ×
                 </button>
