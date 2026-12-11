@@ -171,3 +171,33 @@ describe('rotations', () => {
     expect(buildRotations(al, db, 1).aircraft.length).toBeLessThanOrEqual(snap.aircraft.length);
   });
 });
+
+describe('schedule optimiser', () => {
+  it('needs fewer aircraft without touching manual times', async () => {
+    const { optimiseRetime } = await import('./rotations');
+    const S = (count: number, ac: string) => svc(count, 'day', ac);
+    const al = airline([
+      route('YYZ', 'YUL', S(8, 'a220-300')), route('YYZ', 'YOW', S(6, 'a220-300')), route('YYZ', 'YHZ', S(5, 'a220-300')),
+      route('YYZ', 'YVR', S(5, 'a321neo')), route('YYZ', 'YWG', S(4, 'a321neo')), route('YYZ', 'FLL', S(3, 'a321neo')),
+      route('YYZ', 'LHR', S(3, 'b787-9')), route('YYZ', 'NRT', S(1, 'b787-9')), route('YYZ', 'SIN', S(1, 'a350-900ulr')),
+      route('YYZ', 'LGA', { ...S(2, 'a220-300'), times: [{ dep: 420 }, null] }),
+    ]);
+    const before = buildRotations(al, db, 7).aircraft.length;
+    const retime = optimiseRetime(al, db, 7);
+    const opt = { ...al, retime };
+    const after = buildRotations(opt, db, 7);
+    expect(after.aircraft.length).toBeLessThan(before);
+    // every flight still flown, times stay sensible, manual time untouched
+    expect(after.aircraft.flatMap((a) => a.legs).length).toBe(buildRotations(al, db, 7).aircraft.flatMap((a) => a.legs).length);
+    expect(after.aircraft.filter((a) => a.type === 'a350-900ulr').length).toBe(2);
+    const tt = timetable(opt, db);
+    expect(tt.byRoute.get('YYZLGA')![0].out.dep).toBe(420);
+    for (const l of tt.legs) if (l.dir === 'out') expect(l.dep).toBeGreaterThanOrEqual(300);
+    for (const [rid, runs] of Object.entries(retime)) {
+      expect(rid).not.toBe('');
+      for (const v of Object.values(runs)) for (const d of Object.values(v)) expect(Math.abs(d!)).toBeLessThanOrEqual(150);
+    }
+    const util = after.aircraft.reduce((n, a) => n + a.blockMinutes, 0) / after.aircraft.length / 7 / 60;
+    expect(util).toBeGreaterThan(10);
+  });
+});

@@ -2,33 +2,37 @@ import { Fragment, useMemo, useState } from 'react';
 import type { AirportDb } from '../lib/airports';
 import { aircraftLabel } from '../lib/aircraft';
 import { MONTHS } from '../lib/schedule';
-import { addDays, DAYS, hhmm, offsetOnDate } from '../lib/time';
-import { airlineCode, homeZone } from '../lib/timetable';
-import { buildRotations, peakMonth, rotationSignature, rotationWeek, weekInstances } from '../lib/rotations';
-import type { Airline } from '../lib/types';
+import { addDays, DAYS, hhmm, mod, offsetOnDate, type YMD } from '../lib/time';
+import { airlineCode, arrivalLocal, homeZone } from '../lib/timetable';
+import { buildRotations, optimiseRetime, peakMonth, rotationSignature, rotationWeek, weekInstances } from '../lib/rotations';
+import type { Airline, RotationAircraft } from '../lib/types';
 import type { Update } from './AirlinePage';
-import { navigate } from '../router';
+import { linkHandler, navigate } from '../router';
+import { Clock, displayMinutes, TimeToggle, useTimeMode } from '../components/Time';
 
 const WEEK = 7 * 1440;
+type Inst = ReturnType<typeof weekInstances>[number];
 
 export function RotationsTab({ airline, db, update }: { airline: Airline; db: AirportDb; update: Update }) {
   const snap = airline.rotations;
   const [month, setMonth] = useState(() => snap?.month || peakMonth(airline));
   const [busy, setBusy] = useState(false);
+  const [scale, setScale] = useState<number>(-1); // -1 week, 0-6 a single day
+  const [open, setOpen] = useState<string | null>(null);
   const stale = !!snap && (snap.signature !== rotationSignature(airline) || snap.month !== month);
   const home = homeZone(airline, db);
-  const code = airlineCode(airline);
 
   const run = () => {
     setBusy(true);
     setTimeout(() => {
-      const next = buildRotations(airline, db, month);
-      update((a) => ({ ...a, rotations: next }), { record: false });
+      // Nudge generated times so aircraft chain better, then build rotations on the result.
+      const retime = optimiseRetime({ ...airline, retime: undefined }, db, month);
+      const next = buildRotations({ ...airline, retime }, db, month);
+      update((a) => ({ ...a, retime, rotations: next }), { record: false });
       setBusy(false);
     }, 20);
   };
 
-  // Resolve leg ids to times for drawing. Only recomputed when the snapshot changes.
   const view = useMemo(() => {
     if (!snap) return null;
     const monday = rotationWeek(snap.month);
@@ -43,11 +47,12 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
       t.flights += a.legs.length;
       types.set(a.type, t);
     }
-    return { insts, off, types };
+    return { insts, off, types, monday };
   }, [snap]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const total = snap?.aircraft.length || 0;
   const spares = (n: number) => Math.ceil(n * 0.1);
+  const allBlock = snap?.aircraft.reduce((n, a) => n + a.blockMinutes, 0) || 0;
 
   return (
     <div className="page rotations">
@@ -98,67 +103,179 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
                 <td>Total</td>
                 <td className="num">{total}</td>
                 <td className="num">{[...view.types.values()].reduce((n, t) => n + t.n + spares(t.n), 0)}</td>
-                <td />
+                <td className="num">{total ? (allBlock / total / 7 / 60).toFixed(1) : ''}</td>
                 <td className="num">{[...view.types.values()].reduce((n, t) => n + t.flights, 0)}</td>
               </tr>
             </tbody>
           </table>
           {snap.unassigned > 0 && <p className="warn-text">{snap.unassigned} flights/wk have no aircraft.</p>}
 
-          <h2>Week · {home.label} time</h2>
-          <div className="gantt">
-            <div className="g-row g-head">
-              <div className="g-label" />
-              <div className="g-track">
-                {DAYS.map((d, i) => (
-                  <span key={d} style={{ left: `${(i / 7) * 100}%` }}>
-                    {d}
-                  </span>
-                ))}
-              </div>
-            </div>
-            {snap.aircraft.map((ac, idx) => {
-              const prev = snap.aircraft[idx - 1];
-              return (
-                <Fragment key={ac.tail}>
-                  {prev?.type !== ac.type && <div className="g-type">{aircraftLabel(ac.type)}</div>}
-                  <div className="g-row">
-                    <div className="g-label">
-                      <span className="mono">{ac.tail}</span>
-                      <span className="muted">{(ac.blockMinutes / 7 / 60).toFixed(1)}h</span>
-                    </div>
-                    <div className="g-track">
-                      {DAYS.map((d, i) => (
-                        <i key={d} className="g-day" style={{ left: `${(i / 7) * 100}%` }} />
-                      ))}
-                      {ac.legs.flatMap((id) => {
-                        const inst = view.insts.get(id);
-                        if (!inst) return [];
-                        let start = (inst.dep + view.off) % WEEK;
-                        if (start < 0) start += WEEK;
-                        const parts = start + inst.leg.block > WEEK ? [[start, WEEK - start], [0, start + inst.leg.block - WEEK]] : [[start, inst.leg.block]];
-                        const title = `${code}${inst.leg.num} ${inst.leg.from}–${inst.leg.to} ${DAYS[Math.floor(start / 1440)]} ${hhmm(start)}`;
-                        return parts.map(([s, w], k) => (
-                          <button
-                            key={`${id}-${k}`}
-                            className="g-bar"
-                            title={title}
-                            aria-label={title}
-                            style={{ left: `${(s / WEEK) * 100}%`, width: `${(w / WEEK) * 100}%` }}
-                            onClick={() => navigate(`/${airline.slug}/flight/${inst.leg.num}`)}
-                          >
-                            {inst.leg.to}
-                          </button>
-                        ));
-                      })}
-                    </div>
-                  </div>
-                </Fragment>
-              );
-            })}
-          </div>
+          <h2 className="with-tools">
+            <span>Rotations · {home.label} time</span>
+            <span className="seg dark" role="group" aria-label="Scale">
+              <button type="button" className={scale === -1 ? 'on' : ''} aria-pressed={scale === -1} onClick={() => setScale(-1)}>
+                Week
+              </button>
+              {DAYS.map((d, i) => (
+                <button key={d} type="button" className={scale === i ? 'on' : ''} aria-pressed={scale === i} onClick={() => setScale(i)}>
+                  {d}
+                </button>
+              ))}
+            </span>
+          </h2>
+          <Gantt
+            airline={airline}
+            db={db}
+            aircraft={snap.aircraft}
+            insts={view.insts}
+            off={view.off}
+            monday={view.monday}
+            scale={scale}
+            open={open}
+            onToggle={(t) => setOpen((o) => (o === t ? null : t))}
+          />
         </>
       )}
+    </div>
+  );
+}
+
+function Gantt({
+  airline,
+  db,
+  aircraft,
+  insts,
+  off,
+  monday,
+  scale,
+  open,
+  onToggle,
+}: {
+  airline: Airline;
+  db: AirportDb;
+  aircraft: RotationAircraft[];
+  insts: Map<string, Inst>;
+  off: number;
+  monday: YMD;
+  scale: number;
+  open: string | null;
+  onToggle: (tail: string) => void;
+}) {
+  const code = airlineCode(airline);
+  const [rs, re] = scale < 0 ? [0, WEEK] : [scale * 1440, (scale + 1) * 1440];
+  const span = re - rs;
+  const pct = (m: number) => `${((m - rs) / span) * 100}%`;
+  const ticks = scale < 0 ? DAYS.map((d, i) => ({ at: i * 1440, label: d })) : Array.from({ length: 8 }, (_, i) => ({ at: rs + i * 180, label: hhmm(i * 180) }));
+
+  return (
+    <div className={`gantt${scale >= 0 ? ' day' : ''}`}>
+      <div className="g-row g-head">
+        <div className="g-label" />
+        <div className="g-track">
+          {ticks.map((t) => (
+            <span key={t.at} style={{ left: pct(t.at) }}>
+              {t.label}
+            </span>
+          ))}
+        </div>
+      </div>
+      {aircraft.map((ac, idx) => {
+        const prev = aircraft[idx - 1];
+        const legs = ac.legs.map((id) => insts.get(id)).filter((x): x is Inst => !!x);
+        return (
+          <Fragment key={ac.tail}>
+            {prev?.type !== ac.type && <div className="g-type">{aircraftLabel(ac.type)}</div>}
+            <div className={`g-row${open === ac.tail ? ' open' : ''}`}>
+              <button type="button" className="g-label" onClick={() => onToggle(ac.tail)} aria-expanded={open === ac.tail}>
+                <span className="mono">{ac.tail}</span>
+                <span className="muted">{(ac.blockMinutes / 7 / 60).toFixed(1)}h</span>
+              </button>
+              <div className="g-track">
+                {ticks.map((t) => (
+                  <i key={t.at} className="g-tick" style={{ left: pct(t.at) }} />
+                ))}
+                {legs.flatMap((inst) => {
+                  const start = mod(inst.dep + off, WEEK);
+                  const title = `${code}${inst.leg.num} ${inst.leg.from}→${inst.leg.to} ${DAYS[Math.floor(start / 1440)]} ${hhmm(start)}–${hhmm(start + inst.leg.block)}`;
+                  const out = [];
+                  for (const s of [start - WEEK, start, start + WEEK]) {
+                    const a = Math.max(s, rs);
+                    const b = Math.min(s + inst.leg.block, re);
+                    if (b <= a) continue;
+                    out.push(
+                      <button
+                        key={`${inst.id}-${s}`}
+                        className="g-bar"
+                        title={title}
+                        aria-label={title}
+                        style={{ left: pct(a), width: `${((b - a) / span) * 100}%` }}
+                        onClick={() => navigate(`/${airline.slug}/flight/${inst.leg.num}`)}
+                      >
+                        {inst.leg.from}→{inst.leg.to}
+                      </button>,
+                    );
+                  }
+                  return out;
+                })}
+              </div>
+            </div>
+            {open === ac.tail && <TailLegs airline={airline} db={db} legs={legs} monday={monday} />}
+          </Fragment>
+        );
+      })}
+    </div>
+  );
+}
+
+function TailLegs({ airline, db, legs, monday }: { airline: Airline; db: AirportDb; legs: Inst[]; monday: YMD }) {
+  const [mode] = useTimeMode();
+  const home = homeZone(airline, db);
+  const code = airlineCode(airline);
+  return (
+    <div className="tail-legs">
+      <div className="tt-tools">
+        <TimeToggle homeLabel={home.label} />
+      </div>
+      <table className="list">
+        <thead>
+          <tr>
+            <th>Day</th>
+            <th>Flight</th>
+            <th>Route</th>
+            <th>Dep</th>
+            <th>Arr</th>
+            <th className="num">Block</th>
+          </tr>
+        </thead>
+        <tbody>
+          {legs.map((i) => {
+            const date = addDays(monday, i.day);
+            const a = db.byCode.get(i.leg.from)!;
+            const b = db.byCode.get(i.leg.to)!;
+            const href = `/${airline.slug}/flight/${i.leg.num}`;
+            return (
+              <tr key={i.id}>
+                <td>{DAYS[i.day]}</td>
+                <td className="mono">
+                  <a href={href} onClick={linkHandler(href)}>
+                    {code} {i.leg.num}
+                  </a>
+                </td>
+                <td className="mono">
+                  {i.leg.from} → {i.leg.to}
+                </td>
+                <td>
+                  <Clock min={displayMinutes(i.leg.dep, a.tz, mode, home.tz, date)} />
+                </td>
+                <td>
+                  <Clock min={displayMinutes(arrivalLocal(i.leg, db, date), b.tz, mode, home.tz, date)} />
+                </td>
+                <td className="num">{hhmm(i.leg.block)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }

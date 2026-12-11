@@ -19,7 +19,7 @@ import type { Airport, AirportDb } from './airports';
 import { bearing, distanceKm, DEFAULT_CRUISE_KMH } from './geo';
 import { aircraftMix, pairKey } from './schedule';
 import { mod, offsetOnDate, weekday, type YMD } from './time';
-import type { Airline, Route, RunTime, Season, Service } from './types';
+import type { Airline, Retime, Route, RunTime, Season, Service } from './types';
 
 // Reference date for choosing times (offsets matter only for the arrival hour).
 const PLAN: YMD = { y: 2026, m: 7, d: 15 };
@@ -211,13 +211,15 @@ function pickReturn(ctx: Ctx, arrAbs: number, turn: number, retBlock: number, se
   let best = earliest;
   let bestS = -1;
   for (let t = earliest; t <= earliest + 180; t += 5) {
-    const s = score(t) * Math.exp(-(t - earliest) / 150) * (0.85 + 0.3 * r());
+    // Short turns keep aircraft flying; long-haul can wait a bit more for a good slot.
+    const s = score(t) * Math.exp(-(t - earliest) / (retBlock < 240 ? 45 : 100)) * (0.9 + 0.2 * r());
     if (s > bestS) {
       bestS = s;
       best = t;
     }
   }
-  if (score(best) >= 0.15) return best;
+  // Long-haul happily leaves late at night (red-eye); short-haul stays overnight instead.
+  if (score(best) >= (retBlock >= 270 ? 0.08 : 0.15)) return best;
   // Night stop: leave the next morning.
   let day = Math.floor(earliest / 1440) * 1440;
   if (mod(earliest, 1440) > 12 * 60) day += 1440;
@@ -238,7 +240,33 @@ function primaryAircraft(s: Service): string {
 }
 
 /** Plan every run of a route (year-round and seasonal). */
-export function planRoute(route: Route, db: AirportDb): PlannedRun[] {
+/** Is a departure at a sensible local hour, landing at a sensible hour (overnight long-haul excepted)? */
+function sane(dep: number, block: number, offFrom: number, offTo: number): boolean {
+  if (dep < 5 * 60 || dep >= 1440) return false;
+  const arrH = mod(dep - offFrom + offTo + block, 1440) / 60;
+  return block >= 270 || arrH < 1 || arrH >= 5;
+}
+
+const planCache = new WeakMap<Route, Map<string, PlannedRun[]>>();
+
+/** Plan every run of a route (year-round and seasonal). `adjust` holds optimiser shifts keyed `${svcKey}|${run}`. */
+export function planRoute(route: Route, db: AirportDb, adjust?: Retime[string]): PlannedRun[] {
+  const ck = adjust ? JSON.stringify(adjust) : '';
+  let byAdj = planCache.get(route);
+  const hit = byAdj?.get(ck);
+  if (hit) return hit;
+  const res = planRouteUncached(route, db, adjust);
+  if (!byAdj) planCache.set(route, (byAdj = new Map()));
+  if (byAdj.size > 50) byAdj.clear();
+  byAdj.set(ck, res);
+  return res;
+}
+
+export function svcKey(route: Route, si: number): string {
+  return si === 0 ? 'base' : route.supplements[si - 1].id;
+}
+
+function planRouteUncached(route: Route, db: AirportDb, adjust?: Retime[string]): PlannedRun[] {
   const ctx = routeCtx(route, db);
   if (!ctx) return [];
   const out: PlannedRun[] = [];
@@ -261,16 +289,26 @@ export function planRoute(route: Route, db: AirportDb): PlannedRun[] {
         const inSlot = Math.min(7, svc.count - slot * 7);
         days = [ov.day ?? spreadDays(inSlot, hash(`${seed}|days|${slot}`))[i % 7]];
       }
-      const dep = ov.dep ?? slots[slot];
+      const adj = adjust?.[`${key}|${i}`];
       const outBlock = directionalBlock(ctx.km, aircraft, ctx.brgOut);
       const retBlock = directionalBlock(ctx.km, aircraft, ctx.brgRet);
+      let dep = ov.dep ?? slots[slot];
+      if (ov.dep === undefined && adj?.dep && sane(dep + adj.dep, outBlock, ctx.offA, ctx.offB)) dep += adj.dep;
       const arrAbs = dep - ctx.offA + ctx.offB + outBlock;
       let ret: number;
       if (ov.ret !== undefined) {
         ret = ov.ret;
         while (ret < arrAbs + 15) ret += 1440;
         while (ret - 1440 >= arrAbs + 15) ret -= 1440;
-      } else ret = pickReturn(ctx, arrAbs, minTurn(aircraft, outBlock), retBlock, `${seed}|${i}|${dep}`);
+      } else {
+        const turn = minTurn(aircraft, outBlock);
+        ret = pickReturn(ctx, arrAbs, turn, retBlock, `${seed}|${i}|${dep}`);
+        if (adj?.ret) {
+          const r2 = ret + adj.ret;
+          const day = Math.floor(r2 / 1440) * 1440;
+          if (r2 >= arrAbs + turn && sane(r2 - day, retBlock, ctx.offB, ctx.offA)) ret = r2;
+        }
+      }
       out.push({
         svc: si,
         run: i,
@@ -331,12 +369,12 @@ export interface Timetable {
   byRoute: Map<string, { plan: PlannedRun; out: Leg; ret: Leg }[]>;
 }
 
-const ttCache = new WeakMap<Route[], Timetable>();
+const ttCache = new WeakMap<Route[], { retime?: Retime; tt: Timetable }>();
 
-/** Every flight the airline operates, with flight numbers. Cached per routes array. */
+/** Every flight the airline operates, with flight numbers. Cached per routes array and optimiser shifts. */
 export function timetable(airline: Airline, db: AirportDb): Timetable {
   const hit = ttCache.get(airline.routes);
-  if (hit) return hit;
+  if (hit && hit.retime === airline.retime) return hit.tt;
   const counters: Record<Band, number> = { ...BAND_START };
   const legs: Leg[] = [];
   const byNum = new Map<number, Leg>();
@@ -347,7 +385,7 @@ export function timetable(airline: Airline, db: AirportDb): Timetable {
     if (!a || !b) continue;
     const km = distanceKm(a.lat, a.lon, b.lat, b.lon);
     const list: { plan: PlannedRun; out: Leg; ret: Leg }[] = [];
-    for (const p of planRoute(route, db)) {
+    for (const p of planRoute(route, db, airline.retime?.[route.id])) {
       const svc = p.svc === 0 ? route.base : route.supplements[p.svc - 1];
       const bd = band(km, primaryAircraft(route.base) || p.aircraft);
       const num = counters[bd];
@@ -372,7 +410,7 @@ export function timetable(airline: Airline, db: AirportDb): Timetable {
     byRoute.set(route.id, list);
   }
   const tt = { legs, byNum, byRoute };
-  ttCache.set(airline.routes, tt);
+  ttCache.set(airline.routes, { retime: airline.retime, tt });
   return tt;
 }
 

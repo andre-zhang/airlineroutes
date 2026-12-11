@@ -53,16 +53,24 @@ export function RouteTimetable({ airline, db, route, onChange }: { airline: Airl
     );
   };
 
-  const legRow = (leg: Leg, si: number, svc: Service) => {
+  const legRow = (leg: Leg, si: number, svc: Service, sameDaysAs?: number[]) => {
     const arr = arrivalLocal(leg, db, date);
     const arrDisp = mode === 'home' ? convertMinutes(arr, tzOf(leg.to), home.tz, date) : arr;
+    const href = `/${airline.slug}/flight/${leg.num}`;
+    const sameDays = sameDaysAs && sameDaysAs.join() === leg.days.join();
     return (
-      <tr key={leg.num} className={leg.dir === 'ret' ? 'ret' : 'out'}>
-        <td className="mono">
-          <a href={`/${airline.slug}/flight/${leg.num}`} onClick={linkHandler(`/${airline.slug}/flight/${leg.num}`)}>
-            {code}
-            {leg.num}
+      <tr key={leg.num} className={leg.dir}>
+        <td className="flt">
+          <a href={href} onClick={linkHandler(href)}>
+            {code} {leg.num}
           </a>
+        </td>
+        <td className="rt">
+          {leg.from} <span className="arrow">→</span> {leg.to}
+        </td>
+        <td className="t">{timeCell(leg, leg.dir === 'out' ? 'dep' : 'ret', si)}</td>
+        <td className="t">
+          <Clock min={arrDisp} />
         </td>
         <td className="days">
           {onChange && leg.dir === 'out' && svc.per === 'week' ? (
@@ -77,37 +85,44 @@ export function RouteTimetable({ airline, db, route, onChange }: { airline: Airl
                 </option>
               ))}
             </select>
+          ) : sameDays ? (
+            ''
           ) : (
             daysLabel(leg.days)
           )}
         </td>
-        <td className="mono">{leg.from}</td>
-        <td>{timeCell(leg, leg.dir === 'out' ? 'dep' : 'ret', si)}</td>
-        <td className="mono">{leg.to}</td>
-        <td>
-          <Clock min={arrDisp} />
-        </td>
-        {!onChange && <td>{aircraftLabel(leg.aircraft) || '—'}</td>}
+        {!onChange && <td className="ac">{aircraftLabel(leg.aircraft) || '—'}</td>}
       </tr>
     );
   };
 
+  const cols = onChange ? 5 : 6;
   return (
     <div className="timetable">
       <div className="tt-tools">
         <TimeToggle homeLabel={home.label} />
       </div>
       <table className="tt">
-        <tbody>
-          {services.map((svc, si) => {
-            const list = rows.filter((x) => x.plan.svc === si);
-            const season = si ? airline.seasons.find((s) => s.id === (svc as Supplement).seasonId) : undefined;
-            const edited = !!svc.times?.some((t) => t && Object.keys(t).length);
-            return (
-              <Fragment key={si}>
-                {(showGroups || (onChange && edited)) && (
+        <thead>
+          <tr>
+            <th>Flight</th>
+            <th>Route</th>
+            <th>Dep</th>
+            <th>Arr</th>
+            <th>Days</th>
+            {!onChange && <th>Aircraft</th>}
+          </tr>
+        </thead>
+        {services.map((svc, si) => {
+          const list = rows.filter((x) => x.plan.svc === si);
+          const season = si ? airline.seasons.find((s) => s.id === (svc as Supplement).seasonId) : undefined;
+          const edited = !!svc.times?.some((t) => t && Object.keys(t).length);
+          return (
+            <Fragment key={si}>
+              {(showGroups || (onChange && edited)) && (
+                <tbody>
                   <tr className="tt-group">
-                    <td colSpan={onChange ? 6 : 7}>
+                    <td colSpan={cols}>
                       {si === 0 ? 'Year-round' : `${season?.name || 'Season'} · ${formatMonths(season?.months || [])}`}
                       {onChange && edited && (
                         <button type="button" className="link" onClick={() => onChange((r) => editService(r, si, ({ times: _t, ...s }) => s))}>
@@ -116,17 +131,17 @@ export function RouteTimetable({ airline, db, route, onChange }: { airline: Airl
                       )}
                     </td>
                   </tr>
-                )}
-                {list.map(({ out, ret }) => (
-                  <Fragment key={out.num}>
-                    {legRow(out, si, svc)}
-                    {legRow(ret, si, svc)}
-                  </Fragment>
-                ))}
-              </Fragment>
-            );
-          })}
-        </tbody>
+                </tbody>
+              )}
+              {list.map(({ out, ret }) => (
+                <tbody key={out.num} className="trip">
+                  {legRow(out, si, svc)}
+                  {legRow(ret, si, svc, out.days)}
+                </tbody>
+              ))}
+            </Fragment>
+          );
+        })}
       </table>
     </div>
   );

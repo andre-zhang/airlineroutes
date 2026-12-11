@@ -925,19 +925,50 @@ h4.bar {
   justify-content: flex-end;
   margin-bottom: 6px;
 }
+table.tt {
+  font-variant-numeric: tabular-nums;
+}
+table.tt th {
+  background: none;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 0 8px 4px 0;
+  border-bottom: 1px solid var(--rule-strong);
+}
 table.tt td {
-  padding: 3px 6px;
+  padding: 2px 8px 2px 0;
   border-bottom: none;
   vertical-align: middle;
+  white-space: nowrap;
 }
-table.tt tr.ret td {
+table.tt tbody.trip tr.out td {
+  padding-top: 7px;
+}
+table.tt tbody.trip tr.ret td {
+  padding-bottom: 7px;
   border-bottom: 1px solid var(--rule);
-  padding-bottom: 6px;
 }
-table.tt tr.out td {
-  padding-top: 6px;
+table.tt td.flt a {
+  font-weight: 600;
+  text-decoration: none;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
-table.tt td.days {
+table.tt td.flt a:hover {
+  text-decoration: underline;
+}
+table.tt td.rt {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+table.tt td.rt .arrow {
+  color: var(--muted);
+}
+table.tt tr.ret td.flt a,
+table.tt tr.ret td.rt {
+  color: #555;
+}
+table.tt td.days,
+table.tt td.ac {
   color: var(--muted);
   font-size: 12px;
 }
@@ -947,7 +978,7 @@ table.tt td.days select {
 }
 table.tt input.time-input {
   padding: 2px 6px;
-  width: 64px;
+  width: 60px;
   font-variant-numeric: tabular-nums;
 }
 table.tt input.set {
@@ -955,6 +986,7 @@ table.tt input.set {
   border-color: var(--text);
 }
 tr.tt-group td {
+  padding-left: 0 !important;
   font-size: 11px;
   font-weight: 600;
   text-transform: uppercase;
@@ -1134,9 +1166,44 @@ tr.tt-group button {
   align-items: center;
 }
 .g-label {
+  height: 20px;
+  align-items: center;
   display: flex;
   justify-content: space-between;
-  padding-right: 10px;
+  padding: 0 10px 0 0;
+  border: none;
+  background: none;
+  font-size: 12px;
+  text-align: left;
+}
+button.g-label:hover:not(:disabled) {
+  background: var(--bg-alt);
+}
+.g-row.open .g-label {
+  font-weight: 700;
+}
+h2.with-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+h2.with-tools .seg button {
+  font-weight: 500;
+  padding: 2px 8px;
+}
+.gantt.day .g-bar {
+  font-size: 10px;
+  padding-left: 4px;
+}
+.tail-legs {
+  margin: 8px 0 16px 150px;
+  max-width: 640px;
+  font-size: 13px;
+}
+.tail-legs td {
+  padding: 3px 8px;
 }
 .g-track {
   position: relative;
@@ -1151,7 +1218,7 @@ tr.tt-group button {
   padding-left: 4px;
   color: var(--muted);
 }
-.g-day {
+.g-tick {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -1161,8 +1228,8 @@ tr.tt-group button {
 .g-bar {
   position: absolute;
   top: 1px;
-  bottom: 1px;
-  padding: 0 0 0 2px;
+  height: 16px;
+  padding: 0 0 0 3px;
   min-width: 2px;
   background: var(--text);
   color: #fff;

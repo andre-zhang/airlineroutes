@@ -53,6 +53,8 @@ export interface Airline {
   seasons: Season[];
   routes: Route[];
   rotations?: RotationSnapshot;
+  /** Optimiser shifts to generated times, minutes: retime[routeId][`${svcKey}|${run}`]. */
+  retime?: Retime;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -81,3 +83,5 @@ export interface RotationSnapshot {
   aircraft: RotationAircraft[];
   unassigned: number;
 }
+
+export type Retime = Record<string, Record<string, { dep?: number; ret?: number }>>;

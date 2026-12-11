@@ -44,7 +44,7 @@ The API runs as a serverless function (`api/index.js`), and `vercel.json` routes
 - Times show only when you open a route (Routes tab panel, Network view, flight pages) and can be edited there; edited times are bold, Reset goes back to generated ones.
 - Flight numbers: long haul from 1, medium from 301, short from 601, regional from 1001; odd outbound, even return. They follow route order, so deleting a route renumbers later ones.
 - Boards: departures/arrivals per airport and date, with made-up gates. Click a flight for its page.
-- Rotations: Update chains a week of flights onto individual aircraft (greedy, per type) for the chosen month and gives an aircraft count and fake registrations. It's only recalculated when you press Update.
+- Rotations: Update first nudges generated departure times (up to 2.5h for short flights, 2h for long ones; never manually edited times) where that lets an aircraft already on the ground take a flight instead of bringing in another one, then chains a week of flights onto individual aircraft (greedy, per type) for the chosen month, with an aircraft count and fake registrations. Only recalculated when you press Update. Week or single-day view; click a registration for its flight list.
 - Local / home time toggle: home is the main hub's zone (Toronto if no hub).
 
 ## Tests

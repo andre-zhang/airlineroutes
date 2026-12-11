@@ -32,6 +32,7 @@ const raw: [string, string, string, string, Category, number, number, number][] 
   ['a340-300', 'Airbus', 'A340-300', 'A343', 'Widebody', 295, 13700, 871],
   ['a340-600', 'Airbus', 'A340-600', 'A346', 'Widebody', 380, 14450, 881],
   ['a350-900', 'Airbus', 'A350-900', 'A359', 'Widebody', 315, 15000, 903],
+  ['a350-900ulr', 'Airbus', 'A350-900ULR', 'A359', 'Widebody', 161, 18000, 903],
   ['a350-1000', 'Airbus', 'A350-1000', 'A35K', 'Widebody', 369, 16100, 903],
   ['a380', 'Airbus', 'A380-800', 'A388', 'Widebody', 545, 15000, 903],
 

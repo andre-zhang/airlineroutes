@@ -58,7 +58,10 @@ async function cleanup(code) {
 }
 const shot = (n) => page.screenshot({ path: path.join(shots, `${n}.png`) });
 const saved = () => page.waitForSelector('.save-state.saved', { timeout: 5000 });
-const routeCount = () => page.locator('table.routes tbody tr.route-row').count();
+const routeCount = async () => {
+  await page.locator('.routes-page').waitFor(); // after a navigation, wait for the page to load
+  return page.locator('table.routes tbody tr.route-row').count();
+};
 const qaFrom = () => page.getByRole('combobox', { name: 'From', exact: true });
 const qaTo = () => page.getByRole('combobox', { name: 'To', exact: true });
 const api = (p) => page.evaluate((u) => fetch(u).then((r) => r.json()), `${BASE}/api/airlines/${p}`);
@@ -519,6 +522,13 @@ await check('rotations: built only on Update', async () => {
   // not an undoable edit (the page was reloaded just before, so history is empty)
   assert.ok(await page.getByRole('button', { name: 'Undo' }).isDisabled());
   await shot('rotations');
+  assert.match(await page.locator('.g-bar').first().innerText(), /^[A-Z]{3}→[A-Z]{3}$/);
+  await page.getByRole('button', { name: 'Wed', exact: true }).click();
+  await page.locator('button.g-label').first().click();
+  await page.locator('.tail-legs tbody tr').first().waitFor();
+  assert.match(await page.locator('.tail-legs tbody tr').first().innerText(), /[A-Z]{3} → [A-Z]{3}/);
+  await shot('rotations-day');
+  await page.getByRole('button', { name: 'Week', exact: true }).click();
   await page.getByLabel('Month').selectOption('2');
   await page.getByText(/Out of date/).waitFor();
   await page.locator('.g-bar[aria-label^="NW1 "]').first().click();
@@ -572,7 +582,7 @@ await check('view mode: filters', async () => {
   await page.waitForURL(`${BASE}/northwind-air/view`);
   const summary = () => page.locator('.summary').innerText();
   assert.match(await summary(), /Routes\n11/);
-  assert.equal(await page.locator('.map .arc').count(), 11);
+  await page.waitForFunction(() => document.querySelectorAll('.map .arc').length === 11);
   await page.getByLabel('Add from').selectOption('MAN');
   assert.match(await summary(), /Routes\n2 of 11/);
   await page.getByRole('button', { name: 'Remove From MAN' }).click();
@@ -656,6 +666,7 @@ await check('old one-way data is merged into two-way routes', async () => {
     { id: '3', from: 'LHR', to: 'CDG', base: svc, supplements: [] },
   ] });
   await page.goto(`${BASE}/legacy`);
+  await page.locator('tr.route-row').first().waitFor();
   assert.equal(await routeCount(), 2);
   // no hub and nothing remembered: origin comes from the newest route
   assert.match(await qaFrom().inputValue(), /^LHR/);
