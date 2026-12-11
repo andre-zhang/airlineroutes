@@ -5,6 +5,15 @@ export interface Service {
   per: Per;
   /** Aircraft id per run; length === count. '' means unassigned. */
   runs: string[];
+  /** Manual schedule edits per run (index-aligned with runs). Missing fields are generated. */
+  times?: (RunTime | null)[];
+}
+
+/** Times are minutes after local midnight. dep: outbound departure at the route's origin; ret: return departure at the destination; day: weekday (Mon = 0) for weekly flights. */
+export interface RunTime {
+  dep?: number;
+  ret?: number;
+  day?: number;
 }
 
 export interface Supplement extends Service {
@@ -43,6 +52,7 @@ export interface Airline {
   fleet: string[];
   seasons: Season[];
   routes: Route[];
+  rotations?: RotationSnapshot;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -54,4 +64,20 @@ export interface AirlineSummary {
   color: string;
   routes: number;
   updatedAt: string;
+}
+
+export interface RotationAircraft {
+  tail: string;
+  type: string;
+  /** Leg ids `${flightNumber}@${weekday}` in time order over the week. */
+  legs: string[];
+  blockMinutes: number;
+}
+
+export interface RotationSnapshot {
+  generatedAt: string;
+  month: number;
+  signature: string;
+  aircraft: RotationAircraft[];
+  unassigned: number;
 }

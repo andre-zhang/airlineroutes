@@ -12,6 +12,7 @@ import {
   weeklyFlights, weeklySeats, type RouteStats,
 } from '../lib/schedule';
 import { linkHandler } from '../router';
+import { RouteTimetable } from '../components/RouteTimetable';
 
 type SortKey = 'added' | 'route' | 'distance' | 'weekly';
 
@@ -53,12 +54,19 @@ function usePanelWidth() {
 }
 
 export function RoutesTab({ airline, db, update }: { airline: Airline; db: AirportDb; update: Update }) {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(() => {
+    // Opened from a flight page with ?route=<id>.
+    const id = new URLSearchParams(location.search).get('route');
+    return id && airline.routes.some((r) => r.id === id) ? id : null;
+  });
   const [focus, setFocus] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState('');
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'added', dir: -1 });
   const panel = usePanelWidth();
+  useEffect(() => {
+    if (location.search) history.replaceState(null, '', location.pathname);
+  }, []);
 
   const stats = useMemo(() => {
     const m = new Map<string, RouteStats | null>();
@@ -626,6 +634,8 @@ function EditRoutePanel({
         onEndpoint={setEndpoint}
         endpointError={endpointError}
       />
+      <h4 className="bar">Schedule</h4>
+      <RouteTimetable airline={airline} db={db} route={route} onChange={onChange} />
       <div className="re-footer">
         <button type="button" className="danger" onClick={onDelete}>
           Delete route

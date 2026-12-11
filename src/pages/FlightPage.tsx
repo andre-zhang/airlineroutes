@@ -1,0 +1,167 @@
+import type { AirportDb } from '../lib/airports';
+import { aircraftById, aircraftLabel } from '../lib/aircraft';
+import { distanceKm, formatDistance, formatDuration } from '../lib/geo';
+import { formatMonths } from '../lib/schedule';
+import { addDays, DAYS, formatYmd, nowIn, weekday, ymdString } from '../lib/time';
+import { airlineCode, arrivalLocal, convertMinutes, gateFor, homeZone, operatesOn, timetable } from '../lib/timetable';
+import { rotationSignature, tailFor } from '../lib/rotations';
+import type { Airline } from '../lib/types';
+import { linkHandler } from '../router';
+import { RouteMap } from '../components/RouteMap';
+import { Clock, TimeToggle, useTimeMode } from '../components/Time';
+
+export function FlightPage({ airline, db, num }: { airline: Airline; db: AirportDb; num: number }) {
+  const [mode] = useTimeMode();
+  const home = homeZone(airline, db);
+  const code = airlineCode(airline);
+  const leg = timetable(airline, db).byNum.get(num);
+  if (!leg)
+    return (
+      <div className="page">
+        <h2>
+          {code} {Number.isFinite(num) ? num : ''}
+        </h2>
+        <p>
+          No such flight.{' '}
+          <a href={`/${airline.slug}/board`} onClick={linkHandler(`/${airline.slug}/board`)}>
+            Boards
+          </a>
+        </p>
+      </div>
+    );
+
+  const a = db.byCode.get(leg.from)!;
+  const b = db.byCode.get(leg.to)!;
+  const today = nowIn(a.tz).ymd;
+  const show = (min: number, tz: string, date = today) => (mode === 'home' ? convertMinutes(min, tz, home.tz, date) : min);
+  const arr = arrivalLocal(leg, db, today);
+  const season = leg.seasonId ? airline.seasons.find((s) => s.id === leg.seasonId) : undefined;
+  const fresh = airline.rotations && airline.rotations.signature === rotationSignature(airline) ? airline.rotations : undefined;
+  const ac = aircraftById(leg.aircraft);
+  const pairHref = `/${airline.slug}/flight/${leg.pairNum}`;
+  const editHref = `/${airline.slug}?route=${leg.route.id}`;
+
+  const upcoming = [];
+  for (let i = 0; i < 60 && upcoming.length < 7; i++) {
+    const d = addDays(today, i);
+    if (operatesOn(leg, d, airline.seasons)) upcoming.push(d);
+  }
+
+  return (
+    <div className="flight-page">
+      <div className="flight-head">
+        <span className="flight-no mono">
+          {code} {leg.num}
+        </span>
+        <span>
+          {a.city || a.name} <span className="mono">{a.iata}</span> → {b.city || b.name} <span className="mono">{b.iata}</span>
+        </span>
+        <span className="spacer" />
+        <TimeToggle homeLabel={home.label} dark />
+      </div>
+      <div className="flight-body">
+        <div className="flight-info">
+          <div className="legs">
+            <div>
+              <div className="lbl">Departs {a.iata}</div>
+              <div className="big">
+                <Clock min={show(leg.dep, a.tz)} />
+              </div>
+              <div className="muted">Gate {gateFor(leg, leg.from, db, airline.hubs)}</div>
+            </div>
+            <div className="mid">
+              <div>{formatDuration(leg.block)}</div>
+              <div className="muted">{formatDistance(distanceKm(a.lat, a.lon, b.lat, b.lon), airline.units)}</div>
+            </div>
+            <div>
+              <div className="lbl">Arrives {b.iata}</div>
+              <div className="big">
+                <Clock min={show(arr, b.tz)} />
+              </div>
+              <div className="muted">Gate {gateFor(leg, leg.to, db, airline.hubs)}</div>
+            </div>
+          </div>
+
+          <dl className="facts">
+            <div>
+              <dt>Aircraft</dt>
+              <dd>{ac ? `${ac.manufacturer} ${aircraftLabel(ac.id)} · ${ac.seats} seats` : 'Unassigned'}</dd>
+            </div>
+            <div>
+              <dt>Days</dt>
+              <dd className="day-pills">
+                {DAYS.map((d, i) => (
+                  <span key={d} className={leg.days.includes(i) ? 'on' : ''}>
+                    {d}
+                  </span>
+                ))}
+              </dd>
+            </div>
+            {season && (
+              <div>
+                <dt>Season</dt>
+                <dd>
+                  {season.name} · {formatMonths(season.months)}
+                </dd>
+              </div>
+            )}
+            <div>
+              <dt>{leg.dir === 'out' ? 'Return' : 'Outbound'}</dt>
+              <dd>
+                <a href={pairHref} onClick={linkHandler(pairHref)} className="mono">
+                  {code} {leg.pairNum}
+                </a>
+              </dd>
+            </div>
+          </dl>
+
+          <h4 className="bar">Next flights</h4>
+          <table className="list upcoming">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Dep</th>
+                <th>Arr</th>
+                <th>Reg</th>
+              </tr>
+            </thead>
+            <tbody>
+              {upcoming.map((d) => {
+                const arrD = arrivalLocal(leg, db, d);
+                const tail = fresh ? tailFor(fresh, leg.num, weekday(d.y, d.m, d.d)) : undefined;
+                return (
+                  <tr key={ymdString(d)}>
+                    <td>{formatYmd(d)}</td>
+                    <td>
+                      <Clock min={show(leg.dep, a.tz, d)} />
+                    </td>
+                    <td>
+                      <Clock min={show(arrD, b.tz, d)} />
+                    </td>
+                    <td className="mono">{tail || ''}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          <p>
+            <a href={editHref} onClick={linkHandler(editHref)}>
+              Edit schedule
+            </a>
+          </p>
+        </div>
+        <RouteMap
+          db={db}
+          routes={[{ route: leg.route, services: [leg.route.base] }]}
+          hubs={airline.hubs}
+          color={airline.color}
+          units={airline.units}
+          selectedId={leg.route.id}
+          fitKey={`${leg.from}-${leg.to}`}
+          className="map-flight"
+        />
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,419 @@
+// Generated timetables: departure times, flight numbers, gates.
+//
+// Every run on a route is a round trip: an outbound flight from route.from and
+// a return flight from route.to after the aircraft has turned around.
+//
+// Outbound times are drawn from a daily "desirability" curve rather than spread
+// evenly or picked at random. A departure time scores well when both its local
+// departure hour and the local arrival hour at the other end are popular
+// (morning and evening peaks, nothing in the small hours). Long flights that
+// leave in the evening and land in the morning get a red-eye bonus, which is why
+// e.g. Toronto–London mostly leaves late evening with the odd daytime flight.
+// Each airport also has its own slightly shifted "banks" so departures cluster
+// a little the way they do at real hubs. Times already taken on the route push
+// later picks away, so multiple daily flights spread out, but unevenly. All
+// randomness is seeded from the route, so the same input gives the same times.
+
+import { aircraftById } from './aircraft';
+import type { Airport, AirportDb } from './airports';
+import { bearing, distanceKm, DEFAULT_CRUISE_KMH } from './geo';
+import { aircraftMix, pairKey } from './schedule';
+import { mod, offsetOnDate, weekday, type YMD } from './time';
+import type { Airline, Route, RunTime, Season, Service } from './types';
+
+// Reference date for choosing times (offsets matter only for the arrival hour).
+const PLAN: YMD = { y: 2026, m: 7, d: 15 };
+
+// ---- seeded randomness ---------------------------------------------------
+
+export function hash(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export function rng(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---- preference curves ---------------------------------------------------
+
+type Curve = [number, number][];
+const DEP: Curve = [
+  [0, 0.02], [4.5, 0.02], [5.5, 0.35], [6.5, 0.95], [7.5, 1], [8.5, 0.9], [10, 0.7], [12, 0.6],
+  [14, 0.65], [16, 0.8], [17.5, 0.95], [19, 0.85], [20.5, 0.6], [22, 0.4], [23, 0.2], [24, 0.02],
+];
+const ARR: Curve = [
+  [0, 0.04], [4.5, 0.04], [5.5, 0.3], [6.5, 0.75], [8, 1], [10, 0.85], [12, 0.65], [14, 0.6],
+  [16, 0.7], [18, 0.9], [20, 0.85], [22, 0.6], [23, 0.3], [24, 0.04],
+];
+
+function curve(c: Curve, hour: number): number {
+  const h = mod(hour, 24);
+  for (let i = 1; i < c.length; i++) {
+    if (h <= c[i][0]) {
+      const [x0, y0] = c[i - 1];
+      const [x1, y1] = c[i];
+      return y0 + ((y1 - y0) * (h - x0)) / (x1 - x0);
+    }
+  }
+  return c[c.length - 1][1];
+}
+
+/** Each airport gets bank centres shifted by up to ±40 minutes. */
+function bankBonus(code: string, min: number): number {
+  const shift = ((hash(`bank:${code}`) % 81) - 40) / 60;
+  const h = mod(min, 1440) / 60;
+  let best = 0;
+  for (const c of [7, 10.5, 13.5, 16.5, 19.5, 22]) {
+    const d = Math.min(Math.abs(h - (c + shift)), 24 - Math.abs(h - (c + shift)));
+    best = Math.max(best, Math.exp(-((d / 0.7) ** 2)));
+  }
+  return 1 + 0.35 * best;
+}
+
+// ---- block and turn times -----------------------------------------------
+
+/** Block time with a simple jet-stream effect: eastbound faster, westbound slower. Rounded to 5 min. */
+export function directionalBlock(km: number, aircraftId: string, brg: number): number {
+  const ac = aircraftById(aircraftId);
+  const cruise = ac?.cruiseKmh || DEFAULT_CRUISE_KMH;
+  const overhead = cruise < 700 ? 20 : 30;
+  const wind = 1 - 0.06 * Math.sin((brg * Math.PI) / 180) * Math.min(1, km / 2000);
+  const air = ((km * 1.04) / (cruise * 0.92)) * 60 * wind;
+  return Math.max(25, Math.round((air + overhead) / 5) * 5);
+}
+
+export function minTurn(aircraftId: string, block: number): number {
+  switch (aircraftById(aircraftId)?.category) {
+    case 'Turboprop':
+      return 25;
+    case 'Regional jet':
+      return 30;
+    case 'Narrowbody':
+      return block > 240 ? 60 : 40;
+    case 'Widebody':
+      return block > 480 ? 105 : 80;
+    default:
+      return 45;
+  }
+}
+
+// ---- planning ------------------------------------------------------------
+
+export interface PlannedRun {
+  /** 0 = year-round, k = route.supplements[k - 1]. */
+  svc: number;
+  run: number;
+  aircraft: string;
+  /** Outbound departure weekdays (Mon = 0), local at route.from. */
+  days: number[];
+  /** Outbound departure, local minutes at route.from. */
+  dep: number;
+  outBlock: number;
+  /** Return departure, local minutes at route.to counted from the outbound departure day (can exceed 1440). */
+  ret: number;
+  retBlock: number;
+  set: { dep: boolean; ret: boolean; day: boolean };
+}
+
+const circ = (a: number, b: number) => {
+  const d = Math.abs(mod(a, 1440) - mod(b, 1440));
+  return Math.min(d, 1440 - d);
+};
+
+function spreadDays(n: number, seed: number): number[] {
+  if (n >= 7) return [0, 1, 2, 3, 4, 5, 6];
+  const off = seed % 7;
+  const step = 7 / n;
+  const out = new Set<number>();
+  for (let i = 0; i < n; i++) out.add(Math.round(off + i * step) % 7);
+  let k = 0;
+  while (out.size < n) out.add(k++ % 7);
+  return [...out].sort((a, b) => a - b);
+}
+
+interface Ctx {
+  a: Airport;
+  b: Airport;
+  km: number;
+  brgOut: number;
+  brgRet: number;
+  offA: number;
+  offB: number;
+}
+
+function routeCtx(route: Route, db: AirportDb): Ctx | null {
+  const a = db.byCode.get(route.from);
+  const b = db.byCode.get(route.to);
+  if (!a || !b) return null;
+  return {
+    a,
+    b,
+    km: distanceKm(a.lat, a.lon, b.lat, b.lon),
+    brgOut: bearing(a.lat, a.lon, b.lat, b.lon),
+    brgRet: bearing(b.lat, b.lon, a.lat, a.lon),
+    offA: offsetOnDate(a.tz, PLAN.y, PLAN.m, PLAN.d),
+    offB: offsetOnDate(b.tz, PLAN.y, PLAN.m, PLAN.d),
+  };
+}
+
+function depScore(ctx: Ctx, t: number, block: number): number {
+  const arr = t - ctx.offA + ctx.offB + block;
+  const depH = mod(t, 1440) / 60;
+  const arrH = mod(arr, 1440) / 60;
+  let s = curve(DEP, depH) * curve(ARR, arrH) * bankBonus(ctx.a.iata, t);
+  if (block >= 270 && depH >= 16.5 && arrH >= 5 && arrH <= 11) s *= 2.2;
+  return s * s;
+}
+
+/** Pick n departure slots; later picks are pushed away from times already taken. */
+function pickSlots(ctx: Ctx, n: number, block: number, seed: string, taken: number[]): number[] {
+  const chosen: number[] = [];
+  const sigma = Math.max(45, Math.min(170, 1440 / (n + 2) / 1.6));
+  const base: number[] = [];
+  for (let t = 0; t < 1440; t += 5) base.push(depScore(ctx, t, block));
+  for (let k = 0; k < n; k++) {
+    const r = rng(hash(`${seed}|${k}`));
+    const others = [...taken, ...chosen];
+    const w = base.map((s, i) => {
+      let x = s;
+      for (const c of others) x *= 1 - 0.95 * Math.exp(-((circ(i * 5, c) / sigma) ** 2));
+      return x;
+    });
+    const total = w.reduce((a, b) => a + b, 0);
+    let pick = r() * total;
+    let idx = 0;
+    while (idx < w.length - 1 && pick > w[idx]) pick -= w[idx++];
+    chosen.push(idx * 5);
+  }
+  return chosen.sort((a, b) => a - b);
+}
+
+/** Return departure: soon after the turnaround if that's a sensible hour, else first thing next morning. */
+function pickReturn(ctx: Ctx, arrAbs: number, turn: number, retBlock: number, seed: string): number {
+  const r = rng(hash(`ret|${seed}`));
+  const earliest = Math.ceil((arrAbs + turn) / 5) * 5;
+  const score = (t: number) => {
+    const rArr = t - ctx.offB + ctx.offA + retBlock;
+    return curve(DEP, mod(t, 1440) / 60) * curve(ARR, mod(rArr, 1440) / 60) * bankBonus(ctx.a.iata, rArr);
+  };
+  let best = earliest;
+  let bestS = -1;
+  for (let t = earliest; t <= earliest + 180; t += 5) {
+    const s = score(t) * Math.exp(-(t - earliest) / 150) * (0.85 + 0.3 * r());
+    if (s > bestS) {
+      bestS = s;
+      best = t;
+    }
+  }
+  if (score(best) >= 0.15) return best;
+  // Night stop: leave the next morning.
+  let day = Math.floor(earliest / 1440) * 1440;
+  if (mod(earliest, 1440) > 12 * 60) day += 1440;
+  bestS = -1;
+  for (let t = day + 345; t <= day + 570; t += 5) {
+    if (t < earliest) continue;
+    const s = score(t) * (0.85 + 0.3 * r());
+    if (s > bestS) {
+      bestS = s;
+      best = t;
+    }
+  }
+  return Math.max(best, earliest);
+}
+
+function primaryAircraft(s: Service): string {
+  return aircraftMix(s)[0]?.id || '';
+}
+
+/** Plan every run of a route (year-round and seasonal). */
+export function planRoute(route: Route, db: AirportDb): PlannedRun[] {
+  const ctx = routeCtx(route, db);
+  if (!ctx) return [];
+  const out: PlannedRun[] = [];
+  const taken: number[] = [];
+  const services: Service[] = [route.base, ...route.supplements];
+  const pk = pairKey(route.from, route.to);
+  services.forEach((svc, si) => {
+    const key = si === 0 ? 'base' : route.supplements[si - 1].id;
+    const seed = `${pk}|${route.from}|${key}|${svc.per}`;
+    const nSlots = svc.per === 'day' ? svc.count : Math.ceil(svc.count / 7);
+    const slots = pickSlots(ctx, nSlots, directionalBlock(ctx.km, primaryAircraft(svc), ctx.brgOut), seed, taken);
+    taken.push(...slots);
+    for (let i = 0; i < svc.count; i++) {
+      const ov: RunTime = svc.times?.[i] || {};
+      const aircraft = svc.runs[i] || '';
+      const slot = svc.per === 'day' ? i : Math.floor(i / 7);
+      let days: number[];
+      if (svc.per === 'day') days = [0, 1, 2, 3, 4, 5, 6];
+      else {
+        const inSlot = Math.min(7, svc.count - slot * 7);
+        days = [ov.day ?? spreadDays(inSlot, hash(`${seed}|days|${slot}`))[i % 7]];
+      }
+      const dep = ov.dep ?? slots[slot];
+      const outBlock = directionalBlock(ctx.km, aircraft, ctx.brgOut);
+      const retBlock = directionalBlock(ctx.km, aircraft, ctx.brgRet);
+      const arrAbs = dep - ctx.offA + ctx.offB + outBlock;
+      let ret: number;
+      if (ov.ret !== undefined) {
+        ret = ov.ret;
+        while (ret < arrAbs + 15) ret += 1440;
+        while (ret - 1440 >= arrAbs + 15) ret -= 1440;
+      } else ret = pickReturn(ctx, arrAbs, minTurn(aircraft, outBlock), retBlock, `${seed}|${i}|${dep}`);
+      out.push({
+        svc: si,
+        run: i,
+        aircraft,
+        days: [...new Set(days)].sort(),
+        dep,
+        outBlock,
+        ret,
+        retBlock,
+        set: { dep: ov.dep !== undefined, ret: ov.ret !== undefined, day: ov.day !== undefined },
+      });
+    }
+  });
+  return out;
+}
+
+// ---- flight numbers ------------------------------------------------------
+
+export type Band = 'long' | 'medium' | 'short' | 'regional';
+const BAND_START: Record<Band, number> = { long: 1, medium: 301, short: 601, regional: 1001 };
+
+function band(km: number, aircraft: string): Band {
+  if (km >= 4000) return 'long';
+  const cat = aircraftById(aircraft)?.category;
+  if (cat === 'Turboprop' || cat === 'Regional jet') return 'regional';
+  return km >= 1500 ? 'medium' : 'short';
+}
+
+export function airlineCode(airline: Airline): string {
+  return airline.iata || airline.icao || 'XX';
+}
+
+// ---- legs ----------------------------------------------------------------
+
+export interface Leg {
+  num: number;
+  route: Route;
+  svc: number;
+  run: number;
+  dir: 'out' | 'ret';
+  from: string;
+  to: string;
+  aircraft: string;
+  /** Local departure minute at `from`. */
+  dep: number;
+  block: number;
+  /** Departure weekdays local at `from` (Mon = 0). */
+  days: number[];
+  seasonId?: string;
+  set: boolean;
+  /** The other half of the round trip. */
+  pairNum: number;
+}
+
+export interface Timetable {
+  legs: Leg[];
+  byNum: Map<number, Leg>;
+  byRoute: Map<string, { plan: PlannedRun; out: Leg; ret: Leg }[]>;
+}
+
+const ttCache = new WeakMap<Route[], Timetable>();
+
+/** Every flight the airline operates, with flight numbers. Cached per routes array. */
+export function timetable(airline: Airline, db: AirportDb): Timetable {
+  const hit = ttCache.get(airline.routes);
+  if (hit) return hit;
+  const counters: Record<Band, number> = { ...BAND_START };
+  const legs: Leg[] = [];
+  const byNum = new Map<number, Leg>();
+  const byRoute = new Map<string, { plan: PlannedRun; out: Leg; ret: Leg }[]>();
+  for (const route of airline.routes) {
+    const a = db.byCode.get(route.from);
+    const b = db.byCode.get(route.to);
+    if (!a || !b) continue;
+    const km = distanceKm(a.lat, a.lon, b.lat, b.lon);
+    const list: { plan: PlannedRun; out: Leg; ret: Leg }[] = [];
+    for (const p of planRoute(route, db)) {
+      const svc = p.svc === 0 ? route.base : route.supplements[p.svc - 1];
+      const bd = band(km, primaryAircraft(route.base) || p.aircraft);
+      const num = counters[bd];
+      counters[bd] += 2;
+      const seasonId = p.svc === 0 ? undefined : route.supplements[p.svc - 1].seasonId;
+      const shift = Math.floor(p.ret / 1440);
+      const out: Leg = {
+        num, route, svc: p.svc, run: p.run, dir: 'out', from: route.from, to: route.to, aircraft: p.aircraft,
+        dep: p.dep, block: p.outBlock, days: p.days, seasonId, set: p.set.dep || p.set.day, pairNum: num + 1,
+      };
+      const ret: Leg = {
+        num: num + 1, route, svc: p.svc, run: p.run, dir: 'ret', from: route.to, to: route.from, aircraft: p.aircraft,
+        dep: mod(p.ret, 1440), block: p.retBlock, days: p.days.map((d) => mod(d + shift, 7)).sort(), seasonId,
+        set: p.set.ret, pairNum: num,
+      };
+      void svc;
+      legs.push(out, ret);
+      byNum.set(out.num, out);
+      byNum.set(ret.num, ret);
+      list.push({ plan: p, out, ret });
+    }
+    byRoute.set(route.id, list);
+  }
+  const tt = { legs, byNum, byRoute };
+  ttCache.set(airline.routes, tt);
+  return tt;
+}
+
+/** Does this leg depart on the given local date at its origin? */
+export function operatesOn(leg: Leg, date: YMD, seasons: Season[]): boolean {
+  if (!leg.days.includes(weekday(date.y, date.m, date.d))) return false;
+  if (leg.seasonId === undefined) return true;
+  return !!seasons.find((s) => s.id === leg.seasonId)?.months.includes(date.m);
+}
+
+/** Arrival in local minutes at `to`, counted from the departure day (may be ≥ 1440 or < 0). */
+export function arrivalLocal(leg: Leg, db: AirportDb, date: YMD): number {
+  const a = db.byCode.get(leg.from)!;
+  const b = db.byCode.get(leg.to)!;
+  return leg.dep - offsetOnDate(a.tz, date.y, date.m, date.d) + offsetOnDate(b.tz, date.y, date.m, date.d) + leg.block;
+}
+
+/** Convert local minutes at an airport to another zone on a date. */
+export function convertMinutes(min: number, fromTz: string, toTz: string, date: YMD): number {
+  if (fromTz === toTz) return min;
+  return min - offsetOnDate(fromTz, date.y, date.m, date.d) + offsetOnDate(toTz, date.y, date.m, date.d);
+}
+
+// ---- gates ---------------------------------------------------------------
+
+export function gateFor(leg: Leg, airport: string, db: AirportDb, hubs: string[]): string {
+  const here = db.byCode.get(airport);
+  const other = db.byCode.get(airport === leg.from ? leg.to : leg.from);
+  const intl = !!here && !!other && here.country !== other.country;
+  const r = rng(hash(`gate|${airport}|${leg.route.id}|${leg.dir}|${leg.run}`));
+  const isHub = hubs.includes(airport);
+  const letters = isHub ? (intl ? ['D', 'E', 'F'] : ['A', 'B', 'C']) : intl ? ['B'] : ['A'];
+  const letter = letters[Math.floor(r() * letters.length)];
+  const n = 1 + Math.floor(r() * (isHub ? 42 : 18));
+  return `${letter}${n}`;
+}
+
+// ---- home time zone ------------------------------------------------------
+
+export function homeZone(airline: Airline, db: AirportDb): { tz: string; label: string } {
+  const hub = db.byCode.get(airline.hubs[0] || '');
+  if (hub) return { tz: hub.tz, label: hub.city || hub.iata };
+  return { tz: 'America/Toronto', label: 'Toronto' };
+}

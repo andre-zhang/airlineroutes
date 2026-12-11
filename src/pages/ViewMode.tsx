@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
+import { RouteTimetable } from '../components/RouteTimetable';
 import type { AirportDb } from '../lib/airports';
 import type { Airline } from '../lib/types';
 import { RouteMap, type MapRoute } from '../components/RouteMap';
@@ -217,8 +218,8 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
                     const a = db.byCode.get(route.from);
                     const b = db.byCode.get(route.to);
                     return (
+                      <Fragment key={route.id}>
                       <tr
-                        key={route.id}
                         id={`vr-${route.id}`}
                         className={selectedId === route.id ? 'open' : ''}
                         onClick={() => setSelectedId(selectedId === route.id ? null : route.id)}
@@ -235,6 +236,14 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
                         <td>{mix.map((m) => aircraftLabel(m.id)).join(', ') || <span className="muted">—</span>}</td>
                         <td className="num">{services.reduce((n, s) => n + weeklySeats(s), 0).toLocaleString()}</td>
                       </tr>
+                      {selectedId === route.id && (
+                        <tr className="tt-row">
+                          <td colSpan={7}>
+                            <RouteTimetable airline={airline} db={db} route={route} />
+                          </td>
+                        </tr>
+                      )}
+                      </Fragment>
                     );
                   })}
               </tbody>

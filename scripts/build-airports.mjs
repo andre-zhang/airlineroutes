@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
+const tzlookup = require('@photostructure/tz-lookup');
 const dir = require.resolve('airports-json/package.json').replace(/package\.json$/, 'data/');
 const airports = JSON.parse(readFileSync(dir + 'airports.json', 'utf8'));
 const countries = JSON.parse(readFileSync(dir + 'countries.json', 'utf8'));
@@ -20,6 +21,7 @@ const rows = airports
     a.type === 'large_airport' ? 2 : 1,
     a.scheduled_service === 'yes' ? 1 : 0,
     (a.keywords || '').trim(),
+    tzlookup(Number(a.latitude_deg), Number(a.longitude_deg)),
   ])
   .sort((a, b) => a[0].localeCompare(b[0]));
 

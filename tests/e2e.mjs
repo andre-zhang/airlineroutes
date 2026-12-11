@@ -435,6 +435,98 @@ await check('batch: set aircraft, delete, undo/redo', async () => {
   assert.equal(a.routes.length, 11);
 });
 
+await check('schedule: hidden when adding, editable on a route', async () => {
+  assert.equal(await np().locator('h4.bar', { hasText: 'Schedule' }).count(), 0);
+  assert.equal(await np().locator('input.time-input').count(), 0);
+  await page.locator('tr.route-row', { hasText: 'LHR ⇄ JFK' }).click();
+  const ed = page.locator('.editor-panel');
+  await ed.locator('h4.bar', { hasText: 'Schedule' }).waitFor();
+  const dep = ed.getByLabel('NW1 departure');
+  assert.match(await dep.inputValue(), /^\d\d:\d\d$/);
+  await dep.fill('0940');
+  await dep.press('Enter');
+  assert.equal(await dep.inputValue(), '09:40');
+  assert.match(await dep.getAttribute('class'), /\bset\b/);
+  await saved();
+  let r = (await api('northwind-air')).routes.find((x) => x.to === 'JFK');
+  assert.deepEqual(r.base.times, [{ dep: 580 }]);
+  // bad input reverts
+  await dep.fill('25:99');
+  await dep.press('Enter');
+  assert.equal(await dep.inputValue(), '09:40');
+  // return leg departs JFK: London time differs from local by the zone gap
+  const ret = ed.getByLabel('NW2 departure');
+  const localRet = await ret.inputValue();
+  await ed.getByRole('button', { name: 'London' }).click();
+  assert.notEqual(await ret.inputValue(), localRet);
+  assert.equal(await dep.inputValue(), '09:40'); // LHR is home
+  await ed.getByRole('button', { name: 'Local' }).click();
+  assert.equal(await ret.inputValue(), localRet);
+  await ed.getByRole('button', { name: 'Reset' }).click();
+  await saved();
+  r = (await api('northwind-air')).routes.find((x) => x.to === 'JFK');
+  assert.equal(r.base.times, undefined);
+  await shot('schedule');
+  await page.getByRole('button', { name: 'Close editor' }).click();
+});
+
+await check('departure board, arrivals and flight page', async () => {
+  await page.getByRole('link', { name: 'Boards' }).click();
+  await page.locator('.board').waitFor();
+  assert.equal(await page.getByLabel('Airport').inputValue(), 'LHR');
+  const rows = page.locator('.board tbody tr');
+  await page.getByLabel('Date').fill('2026-01-14');
+  assert.equal(await rows.count(), 10); // 9 routes from LHR, BOS twice a day
+  const times = await page.locator('.board tbody td:first-child').allInnerTexts();
+  assert.deepEqual(times, [...times].sort());
+  await page.getByLabel('Date').fill('2026-07-15');
+  assert.equal(await rows.count(), 12); // + JFK summer extras
+  await page.getByRole('button', { name: 'Arrivals' }).click();
+  assert.ok((await rows.count()) >= 9);
+  await page.getByRole('button', { name: 'Departures' }).click();
+  await shot('board');
+  await page.getByLabel('Airport').selectOption('MAN');
+  await page.waitForURL(`${BASE}/northwind-air/board/MAN`);
+  assert.match(await page.locator('.board-title').innerText(), /Manchester/);
+  await page.getByLabel('Airport').selectOption('LHR');
+  await page.locator('.board tbody tr', { has: page.locator('td.flt', { hasText: /^NW 1$/ }) }).click();
+  await page.waitForURL(`${BASE}/northwind-air/flight/1`);
+  assert.match(await page.locator('.flight-head').innerText(), /NW 1[\s\S]*LHR[\s\S]*JFK/);
+  assert.equal(await page.locator('.upcoming tbody tr').count(), 7);
+  await shot('flight');
+  await page.getByRole('link', { name: 'NW 2' }).click();
+  await page.waitForURL(`${BASE}/northwind-air/flight/2`);
+  assert.match(await page.locator('.flight-head').innerText(), /JFK[\s\S]*LHR/);
+  await page.getByRole('link', { name: 'Edit schedule' }).click();
+  await page.locator('.editor-panel .panel-title', { hasText: 'LHR ⇄ JFK' }).waitFor();
+  await page.goto(`${BASE}/northwind-air/flight/9999`);
+  await page.getByText('No such flight.').waitFor();
+});
+
+await check('rotations: built only on Update', async () => {
+  await page.getByRole('link', { name: 'Rotations' }).click();
+  assert.equal(await page.locator('.gantt').count(), 0);
+  await page.getByRole('button', { name: 'Update' }).click();
+  await page.locator('.gantt').waitFor();
+  const total = Number(await page.locator('.fleet-needed tr.total td').nth(1).innerText());
+  assert.ok(total >= 6 && total <= 30, `total ${total}`);
+  assert.equal(await page.locator('.g-row:not(.g-head)').count(), total);
+  const tails = await page.locator('.g-label .mono').allInnerTexts();
+  assert.ok(tails.every((t) => /^G-[A-Z]{4}$/.test(t)), tails.join());
+  await saved();
+  const a = await api('northwind-air');
+  assert.equal(a.rotations.aircraft.length, total);
+  // not an undoable edit (the page was reloaded just before, so history is empty)
+  assert.ok(await page.getByRole('button', { name: 'Undo' }).isDisabled());
+  await shot('rotations');
+  await page.getByLabel('Month').selectOption('2');
+  await page.getByText(/Out of date/).waitFor();
+  await page.locator('.g-bar[aria-label^="NW1 "]').first().click();
+  await page.waitForURL(`${BASE}/northwind-air/flight/1`);
+  assert.match(await page.locator('.upcoming tbody').innerText(), /G-[A-Z]{4}/);
+  await page.getByRole('link', { name: 'Routes' }).click();
+});
+
 await check('seasons: add, edit months, delete in-use season', async () => {
   await page.getByRole('link', { name: 'Seasons' }).click();
   assert.equal(await page.locator('.seasons-table tbody tr').count(), 4);

@@ -9,9 +9,10 @@ export interface Airport {
   size: number; // 2 large, 1 medium
   scheduled: boolean;
   keywords: string;
+  tz: string; // IANA time zone
 }
 
-type Row = [string, string, string, string, number, number, number, number, string?];
+type Row = [string, string, string, string, number, number, number, number, string?, string?];
 
 export interface AirportDb {
   list: Airport[];
@@ -19,7 +20,7 @@ export interface AirportDb {
 }
 
 export function buildDb(data: { countries: Record<string, string>; airports: Row[] }): AirportDb {
-  const list = data.airports.map(([iata, name, city, country, lat, lon, size, sched, keywords]) => ({
+  const list = data.airports.map(([iata, name, city, country, lat, lon, size, sched, keywords, tz]) => ({
     iata,
     name,
     city,
@@ -30,6 +31,7 @@ export function buildDb(data: { countries: Record<string, string>; airports: Row
     size,
     scheduled: sched === 1,
     keywords: keywords || '',
+    tz: tz || 'UTC',
   }));
   return { list, byCode: new Map(list.map((a) => [a.iata, a])) };
 }

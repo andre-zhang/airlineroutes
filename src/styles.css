@@ -879,3 +879,306 @@ h4.bar {
 .batch .field-row > button {
   flex: none;
 }
+
+/* Segmented toggle */
+.seg {
+  display: inline-flex;
+}
+.seg button {
+  padding: 4px 10px;
+  font-size: 12px;
+  background: #fff;
+  color: var(--text);
+}
+.seg button + button {
+  margin-left: -1px;
+}
+.seg button.on {
+  background: var(--text);
+  color: #fff;
+}
+.seg.dark button {
+  background: transparent;
+  color: #fff;
+  border-color: #fff;
+}
+.seg.dark button.on {
+  background: #fff;
+  color: var(--text);
+}
+
+.clock {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.clock sup {
+  font-size: 9px;
+  margin-left: 1px;
+}
+
+/* Route timetable */
+.timetable {
+  font-size: 13px;
+}
+.tt-tools {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 6px;
+}
+table.tt td {
+  padding: 3px 6px;
+  border-bottom: none;
+  vertical-align: middle;
+}
+table.tt tr.ret td {
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 6px;
+}
+table.tt tr.out td {
+  padding-top: 6px;
+}
+table.tt td.days {
+  color: var(--muted);
+  font-size: 12px;
+}
+table.tt td.days select {
+  padding: 2px 4px;
+  font-size: 12px;
+}
+table.tt input.time-input {
+  padding: 2px 6px;
+  width: 64px;
+  font-variant-numeric: tabular-nums;
+}
+table.tt input.set {
+  font-weight: 700;
+  border-color: var(--text);
+}
+tr.tt-group td {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding-top: 10px !important;
+  border-bottom: 1px solid var(--rule-strong) !important;
+}
+tr.tt-group button {
+  float: right;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+.view-list tr.tt-row {
+  cursor: default;
+}
+.view-list tr.tt-row:hover {
+  background: none;
+}
+.view-list tr.tt-row > td {
+  padding: 8px 16px 16px;
+  background: var(--bg-alt);
+}
+.view-list tr.tt-row .timetable {
+  max-width: 640px;
+}
+
+/* Boards */
+.board-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.board {
+  background: #111;
+  color: #f2f2f2;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+.board-title {
+  display: flex;
+  justify-content: space-between;
+  padding: 12px 14px;
+  font-size: 16px;
+  font-weight: 600;
+  border-bottom: 1px solid #333;
+  font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, sans-serif;
+}
+.board table th {
+  background: #111;
+  color: #8a8a8a;
+  border-bottom: 1px solid #333;
+  font-weight: 500;
+}
+.board table td {
+  border-bottom: 1px solid #262626;
+  padding: 8px;
+  vertical-align: middle;
+}
+.board tbody tr {
+  cursor: pointer;
+}
+.board tbody tr:hover {
+  background: #1d1d1d;
+}
+.board .clock {
+  color: #ffd23f;
+  font-size: 15px;
+}
+.board .flt a {
+  color: #fff;
+  text-decoration: none;
+  font-weight: 600;
+}
+.board .dim {
+  color: #8a8a8a;
+}
+.board .status {
+  color: #7fd88f;
+}
+.board-empty {
+  padding: 20px 14px;
+  margin: 0;
+  color: #8a8a8a;
+}
+
+/* Flight page */
+.flight-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: var(--text);
+  color: #fff;
+  padding: 14px 18px;
+  font-size: 16px;
+}
+.flight-no {
+  font-size: 22px;
+  font-weight: 700;
+}
+.flight-body {
+  display: grid;
+  grid-template-columns: minmax(340px, 460px) 1fr;
+}
+.flight-info {
+  padding: 18px;
+  border-right: 1px solid var(--rule-strong);
+}
+.legs {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: end;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--rule);
+}
+.legs .mid {
+  text-align: center;
+  font-size: 12px;
+  padding-bottom: 2px;
+}
+.legs > div:last-child {
+  text-align: right;
+}
+.legs .lbl {
+  font-size: 12px;
+  color: var(--muted);
+}
+.legs .big {
+  font-size: 30px;
+  font-weight: 600;
+}
+.day-pills {
+  display: flex;
+  gap: 3px;
+}
+.day-pills span {
+  padding: 2px 5px;
+  font-size: 11px;
+  border: 1px solid var(--rule);
+  color: var(--muted);
+}
+.day-pills span.on {
+  background: var(--text);
+  border-color: var(--text);
+  color: #fff;
+}
+.upcoming td {
+  padding: 4px 8px;
+}
+.map-flight {
+  height: calc(100vh - 46px - 58px);
+  margin-top: 0;
+  border-top: none;
+}
+
+/* Rotations */
+.fleet-needed {
+  max-width: 760px;
+  margin-bottom: 10px;
+}
+.fleet-needed tr.total td {
+  font-weight: 600;
+  border-top: 1px solid var(--rule-strong);
+}
+.rotations h2 {
+  margin-top: 24px;
+}
+.gantt {
+  font-size: 12px;
+}
+.g-row {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  height: 22px;
+  align-items: center;
+}
+.g-label {
+  display: flex;
+  justify-content: space-between;
+  padding-right: 10px;
+}
+.g-track {
+  position: relative;
+  height: 18px;
+  background: var(--bg-alt);
+}
+.g-head .g-track {
+  background: none;
+}
+.g-head span {
+  position: absolute;
+  padding-left: 4px;
+  color: var(--muted);
+}
+.g-day {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--rule);
+}
+.g-bar {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  padding: 0 0 0 2px;
+  min-width: 2px;
+  background: var(--text);
+  color: #fff;
+  border: none;
+  border-right: 1px solid #fff;
+  font-size: 9px;
+  line-height: 16px;
+  overflow: hidden;
+  text-align: left;
+  white-space: nowrap;
+}
+.g-bar:hover:not(:disabled) {
+  background: var(--brand);
+}
+.g-type {
+  font-weight: 600;
+  margin: 10px 0 4px;
+}
+.page.rotations { max-width: none; }

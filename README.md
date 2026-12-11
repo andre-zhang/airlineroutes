@@ -37,6 +37,16 @@ The API runs as a serverless function (`api/index.js`), and `vercel.json` routes
 - Batch edit: tick routes in the table; the panel switches to batch actions.
 - Undo/redo: Ctrl+Z / Ctrl+Shift+Z.
 
+## Schedules
+
+- Each flight on a route is a round trip: an outbound departure from the route's origin and a return after the turnaround (or the next morning if that would be in the middle of the night).
+- Departure times are generated (`src/lib/timetable.ts`): each time is scored by how popular its local departure hour and local arrival hour are, with a bonus for overnight long-haul (evening out, morning in) and small per-airport "banks". Times are drawn from that score with a seeded random number, and times already used on the route push later ones away, so they're plausible and spread out but not even. The same routes always give the same times.
+- Times show only when you open a route (Routes tab panel, Network view, flight pages) and can be edited there; edited times are bold, Reset goes back to generated ones.
+- Flight numbers: long haul from 1, medium from 301, short from 601, regional from 1001; odd outbound, even return. They follow route order, so deleting a route renumbers later ones.
+- Boards: departures/arrivals per airport and date, with made-up gates. Click a flight for its page.
+- Rotations: Update chains a week of flights onto individual aircraft (greedy, per type) for the chosen month and gives an aircraft count and fake registrations. It's only recalculated when you press Update.
+- Local / home time toggle: home is the main hub's zone (Toronto if no hub).
+
 ## Tests
 
 ```

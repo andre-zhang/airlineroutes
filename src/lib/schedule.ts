@@ -20,7 +20,9 @@ export function resizeService<T extends Service>(s: T, count: number): T {
   const runs = s.runs.slice(0, n);
   const fill = s.runs.length ? s.runs[s.runs.length - 1] : '';
   while (runs.length < n) runs.push(fill);
-  return { ...s, count: n, runs };
+  const out = { ...s, count: n, runs };
+  if (s.times) out.times = s.times.slice(0, n);
+  return out;
 }
 
 export function makeService(count: number, per: Per, aircraft = ''): Service {

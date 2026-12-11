@@ -1,0 +1,173 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { buildDb } from './airports';
+import { planRoute, timetable, directionalBlock, operatesOn, arrivalLocal, gateFor, homeZone } from './timetable';
+import { buildRotations, peakMonth, rotationSignature, tailFor } from './rotations';
+import { tzOffset, offsetOnDate, hhmm, parseHhmm } from './time';
+import { resizeService } from './schedule';
+import type { Airline, Route, Service } from './types';
+
+const db = buildDb(JSON.parse(readFileSync('public/airports.json', 'utf8')));
+const svc = (count: number, per: 'day' | 'week', ac: string): Service => ({ count, per, runs: Array(count).fill(ac) });
+const route = (from: string, to: string, base: Service, id = `${from}${to}`): Route => ({ id, from, to, base, supplements: [] });
+const airline = (routes: Route[]): Airline => ({
+  slug: 'test', name: 'Test', iata: 'TT', icao: '', callsign: '', country: '', headquarters: '', hubs: ['YYZ'], color: '#000',
+  units: 'km', fleet: [], routes, seasons: [{ id: 'summer', name: 'Summer', months: [6, 7, 8] }],
+});
+
+describe('time zones', () => {
+  it('knows airport zones and DST', () => {
+    expect(db.byCode.get('YYZ')!.tz).toBe('America/Toronto');
+    expect(db.byCode.get('NRT')!.tz).toBe('Asia/Tokyo');
+    expect(offsetOnDate('America/Toronto', 2026, 1, 15)).toBe(-300);
+    expect(offsetOnDate('America/Toronto', 2026, 7, 15)).toBe(-240);
+    expect(tzOffset('Asia/Kolkata', Date.UTC(2026, 0, 1))).toBe(330);
+    expect(hhmm(-30)).toBe('23:30');
+    expect(parseHhmm('7:05')).toBe(425);
+    expect(parseHhmm('25:00')).toBe(null);
+  });
+});
+
+describe('departure times', () => {
+  it('is deterministic', () => {
+    const r = route('YYZ', 'LHR', svc(3, 'day', 'b787-9'));
+    expect(planRoute(r, db)).toEqual(planRoute(r, db));
+  });
+
+  it('sends most transatlantic eastbound flights in the evening, but not all', () => {
+    const hours: number[] = [];
+    for (const to of ['LHR', 'CDG', 'FRA', 'AMS', 'MAD', 'FCO', 'DUB', 'MUC', 'ZRH', 'LIS', 'BCN', 'CPH']) {
+      for (const p of planRoute(route('YYZ', to, svc(2, 'day', 'b787-9')), db)) hours.push(p.dep / 60);
+    }
+    const evening = hours.filter((h) => h >= 16.5 && h < 23.5).length;
+    expect(evening / hours.length).toBeGreaterThan(0.6);
+    expect(evening).toBeLessThan(hours.length);
+    expect(hours.every((h) => h >= 5)).toBe(true);
+  });
+
+  it('spreads several daily flights unevenly and keeps them sorted', () => {
+    const p = planRoute(route('YYZ', 'YUL', svc(8, 'day', 'a220-300')), db);
+    const deps = p.map((x) => x.dep);
+    expect(deps).toEqual([...deps].sort((a, b) => a - b));
+    expect(new Set(deps).size).toBe(8);
+    const gaps = deps.slice(1).map((d, i) => d - deps[i]);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(10);
+    expect(Math.max(...gaps) - Math.min(...gaps)).toBeGreaterThan(20); // not evenly spaced
+    expect(deps[0]).toBeGreaterThanOrEqual(5 * 60);
+  });
+
+  it('returns after the turnaround, never in the middle of the night', () => {
+    for (const to of ['LHR', 'YVR', 'NRT', 'CUN', 'YQT', 'DXB', 'MIA']) {
+      for (const p of planRoute(route('YYZ', to, svc(3, 'day', to === 'YQT' ? 'dash8-400' : 'b787-9')), db)) {
+        const a = db.byCode.get('YYZ')!;
+        const b = db.byCode.get(to)!;
+        const arrB = p.dep - offsetOnDate(a.tz, 2026, 7, 15) + offsetOnDate(b.tz, 2026, 7, 15) + p.outBlock;
+        expect(p.ret).toBeGreaterThanOrEqual(arrB + 25);
+        const h = (p.ret % 1440) / 60;
+        expect(h >= 5 && h < 24).toBe(true);
+      }
+    }
+  });
+
+  it('spreads weekly flights across the week', () => {
+    const p = planRoute(route('YYZ', 'CUN', svc(3, 'week', 'a321neo')), db);
+    const days = p.map((x) => x.days[0]);
+    expect(new Set(days).size).toBe(3);
+    expect(p.every((x) => x.days.length === 1)).toBe(true);
+    const p10 = planRoute(route('YYZ', 'DXB', svc(10, 'week', 'b777-300er')), db);
+    expect(p10.length).toBe(10);
+  });
+
+  it('is faster eastbound than westbound', () => {
+    expect(directionalBlock(5700, 'b787-9', 60)).toBeLessThan(directionalBlock(5700, 'b787-9', 290));
+  });
+
+  it('honours manual times and keeps them when resizing', () => {
+    const base: Service = { ...svc(2, 'day', 'a321neo'), times: [{ dep: 600 }, { dep: 1000, ret: 1300 }] };
+    const p = planRoute(route('YYZ', 'YVR', base), db);
+    expect(p[0].dep).toBe(600);
+    expect(p[0].set.dep).toBe(true);
+    expect(p[1].ret % 1440).toBe(1300);
+    expect(resizeService(base, 1).times).toEqual([{ dep: 600 }]);
+  });
+});
+
+describe('timetable', () => {
+  const al = airline([
+    route('YYZ', 'LHR', svc(2, 'day', 'b787-9')),
+    route('YYZ', 'YUL', svc(3, 'day', 'a220-300')),
+    { ...route('YYZ', 'CUN', svc(3, 'week', 'a321neo')), supplements: [{ id: 's1', seasonId: 'summer', ...svc(2, 'week', 'a321neo') }] },
+  ]);
+
+  it('numbers flights by length, odd outbound and even return', () => {
+    const tt = timetable(al, db);
+    const lhr = tt.byRoute.get('YYZLHR')!;
+    expect(lhr.map((x) => [x.out.num, x.ret.num])).toEqual([[1, 2], [3, 4]]);
+    expect(tt.byRoute.get('YYZYUL')![0].out.num).toBe(601);
+    expect(tt.byRoute.get('YYZCUN')![0].out.num).toBe(301);
+    expect(new Set(tt.legs.map((l) => l.num)).size).toBe(tt.legs.length);
+    expect(tt.byNum.get(2)!.from).toBe('LHR');
+  });
+
+  it('only runs seasonal flights in season', () => {
+    const tt = timetable(al, db);
+    const sup = tt.legs.find((l) => l.seasonId === 'summer')!;
+    const day = sup.days[0];
+    // find a July and a January date on that weekday
+    const find = (m: number) => {
+      for (let d = 1; d <= 7; d++) if ((new Date(Date.UTC(2026, m - 1, d)).getUTCDay() + 6) % 7 === day) return { y: 2026, m, d };
+      throw new Error();
+    };
+    expect(operatesOn(sup, find(7), al.seasons)).toBe(true);
+    expect(operatesOn(sup, find(1), al.seasons)).toBe(false);
+  });
+
+  it('computes arrivals across time zones and gates', () => {
+    const tt = timetable(al, db);
+    const out = tt.byNum.get(1)!;
+    const arr = arrivalLocal(out, db, { y: 2026, m: 7, d: 15 });
+    expect(arr).toBe(out.dep + 300 + out.block);
+    expect(gateFor(out, 'YYZ', db, al.hubs)).toMatch(/^[DEF]\d+$/);
+    expect(gateFor(tt.byNum.get(601)!, 'YYZ', db, al.hubs)).toMatch(/^[ABC]\d+$/);
+    expect(homeZone(al, db)).toEqual({ tz: 'America/Toronto', label: 'Toronto' });
+    expect(homeZone({ ...al, hubs: [] }, db).label).toBe('Toronto');
+  });
+});
+
+describe('rotations', () => {
+  it('estimates aircraft needed and gives tails', () => {
+    const al = airline([
+      route('YYZ', 'LHR', svc(1, 'day', 'b787-9')),
+      route('YYZ', 'YUL', svc(6, 'day', 'a220-300')),
+      route('YYZ', 'YOW', svc(4, 'day', 'a220-300')),
+      { ...route('YYZ', 'CUN', svc(3, 'week', 'a321neo')), supplements: [{ id: 's1', seasonId: 'summer', ...svc(4, 'week', 'a321neo') }] },
+    ]);
+    expect(peakMonth(al)).toBe(6);
+    const snap = buildRotations(al, db, 7);
+    const by = (t: string) => snap.aircraft.filter((a) => a.type === t);
+    // one daily round trip of ~16h incl. turns: 1 or 2 aircraft
+    expect(by('b787-9').length).toBeGreaterThanOrEqual(1);
+    expect(by('b787-9').length).toBeLessThanOrEqual(2);
+    expect(by('a220-300').length).toBeGreaterThanOrEqual(2);
+    expect(by('a220-300').length).toBeLessThanOrEqual(8);
+    expect(by('a321neo').length).toBeGreaterThanOrEqual(1);
+    // every leg instance is flown exactly once
+    const ids = snap.aircraft.flatMap((a) => a.legs);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.length).toBe((1 * 7 + 6 * 7 + 4 * 7 + 3 + 4) * 2);
+    expect(snap.aircraft.every((a) => /^C-[FG][A-Z]{3}$/.test(a.tail))).toBe(true);
+    expect(snap.signature).toBe(rotationSignature(al));
+    expect(tailFor(snap, 1, 0)).toMatch(/^C-/);
+    // aircraft sit on the ground long enough between flights
+    const tt = timetable(al, db);
+    for (const a of snap.aircraft) {
+      for (let i = 1; i < a.legs.length; i++) {
+        const prev = tt.byNum.get(Number(a.legs[i - 1].split('@')[0]))!;
+        const cur = tt.byNum.get(Number(a.legs[i].split('@')[0]))!;
+        expect(cur.from).toBe(prev.to);
+      }
+    }
+    // fewer aircraft in winter
+    expect(buildRotations(al, db, 1).aircraft.length).toBeLessThanOrEqual(snap.aircraft.length);
+  });
+});

@@ -9,13 +9,17 @@ import { FleetTab } from './FleetTab';
 import { SeasonsTab } from './SeasonsTab';
 import { DetailsTab } from './DetailsTab';
 import { ViewMode } from './ViewMode';
+import { BoardTab } from './BoardTab';
+import { RotationsTab } from './RotationsTab';
+import { FlightPage } from './FlightPage';
 
-export type Tab = 'routes' | 'fleet' | 'seasons' | 'details' | 'view';
-export type Update = (fn: (a: Airline) => Airline) => void;
+export type Tab = 'routes' | 'fleet' | 'seasons' | 'details' | 'view' | 'board' | 'rotations' | 'flight';
+/** record: false keeps the change out of undo history (e.g. generated data). */
+export type Update = (fn: (a: Airline) => Airline, opts?: { record?: boolean }) => void;
 
 type SaveState = 'saved' | 'pending' | 'saving' | 'error';
 
-export function AirlinePage({ slug, tab }: { slug: string; tab: Tab }) {
+export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: string }) {
   const [airline, setAirline] = useState<Airline | null>(null);
   const [loadError, setLoadError] = useState('');
   const [db, setDb] = useState<AirportDb | null>(null);
@@ -98,8 +102,8 @@ export function AirlinePage({ slug, tab }: { slug: string; tab: Tab }) {
     [schedule],
   );
 
-  const update: Update = useCallback((fn) => {
-    if (latest.current) commit(fn(latest.current));
+  const update: Update = useCallback((fn, opts) => {
+    if (latest.current) commit(fn(latest.current), opts?.record ?? true);
   }, [commit]);
 
   const undo = useCallback(() => {
@@ -211,6 +215,8 @@ export function AirlinePage({ slug, tab }: { slug: string; tab: Tab }) {
           {tabLink('details', 'Details')}
           <span className="sep" />
           {tabLink('view', 'Network view')}
+          {tabLink('board', 'Boards')}
+          {tabLink('rotations', 'Rotations')}
         </nav>
         <span className="spacer" />
         <button className="ghost" onClick={undo} disabled={!past.current.length} title="Undo (Ctrl+Z)">
@@ -228,6 +234,9 @@ export function AirlinePage({ slug, tab }: { slug: string; tab: Tab }) {
       {tab === 'seasons' && <SeasonsTab airline={airline} update={update} />}
       {tab === 'details' && <DetailsTab airline={airline} db={db} update={update} rename={rename} remove={remove} />}
       {tab === 'view' && <ViewMode airline={airline} db={db} />}
+      {tab === 'board' && <BoardTab airline={airline} db={db} airport={arg} />}
+      {tab === 'rotations' && <RotationsTab airline={airline} db={db} update={update} />}
+      {tab === 'flight' && <FlightPage airline={airline} db={db} num={Number(arg)} />}
     </div>
   );
 }
