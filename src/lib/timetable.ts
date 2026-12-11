@@ -58,7 +58,7 @@ const ARR: Curve = [
   [16, 0.7], [18, 0.9], [20, 0.85], [22, 0.6], [23, 0.3], [24, 0.04],
 ];
 
-function curve(c: Curve, hour: number): number {
+function curveAt(c: Curve, hour: number): number {
   const h = mod(hour, 24);
   for (let i = 1; i < c.length; i++) {
     if (h <= c[i][0]) {
@@ -70,16 +70,34 @@ function curve(c: Curve, hour: number): number {
   return c[c.length - 1][1];
 }
 
+// Curves and banks are looked up many thousands of times when planning a big
+// network, so they're tabulated per minute once.
+const table = (c: Curve) => Float64Array.from({ length: 1440 }, (_, m) => curveAt(c, m / 60));
+const DEP_T = table(DEP);
+const ARR_T = table(ARR);
+function curve(c: Curve, hour: number): number {
+  const t = c === DEP ? DEP_T : c === ARR ? ARR_T : null;
+  return t ? t[mod(Math.floor(hour * 60), 1440)] : curveAt(c, hour);
+}
+
+const bankCache = new Map<string, Float64Array>();
 /** Each airport gets bank centres shifted by up to ±40 minutes. */
 function bankBonus(code: string, min: number): number {
-  const shift = ((hash(`bank:${code}`) % 81) - 40) / 60;
-  const h = mod(min, 1440) / 60;
-  let best = 0;
-  for (const c of [7, 10.5, 13.5, 16.5, 19.5, 22]) {
-    const d = Math.min(Math.abs(h - (c + shift)), 24 - Math.abs(h - (c + shift)));
-    best = Math.max(best, Math.exp(-((d / 0.7) ** 2)));
+  let t = bankCache.get(code);
+  if (!t) {
+    const shift = ((hash(`bank:${code}`) % 81) - 40) / 60;
+    t = Float64Array.from({ length: 1440 }, (_, m) => {
+      const h = m / 60;
+      let best = 0;
+      for (const c of [7, 10.5, 13.5, 16.5, 19.5, 22]) {
+        const d = Math.min(Math.abs(h - (c + shift)), 24 - Math.abs(h - (c + shift)));
+        best = Math.max(best, Math.exp(-((d / 0.7) ** 2)));
+      }
+      return 1 + 0.35 * best;
+    });
+    bankCache.set(code, t);
   }
-  return 1 + 0.35 * best;
+  return t[mod(Math.floor(min), 1440)];
 }
 
 // ---- block and turn times -----------------------------------------------
@@ -369,45 +387,100 @@ export interface Timetable {
   byRoute: Map<string, { plan: PlannedRun; out: Leg; ret: Leg }[]>;
 }
 
-const ttCache = new WeakMap<Route[], { retime?: Retime; tt: Timetable }>();
+// Flight numbers only depend on route order, lengths and run counts, so they can be
+// worked out for the whole airline without planning any times.
+interface Numbering {
+  /** Outbound flight number per run, in plan order (year-round runs, then each supplement). */
+  byRoute: Map<string, number[]>;
+  routeOf: Map<number, Route>;
+}
+const numCache = new WeakMap<Route[], Numbering>();
 
-/** Every flight the airline operates, with flight numbers. Cached per routes array and optimiser shifts. */
-export function timetable(airline: Airline, db: AirportDb): Timetable {
-  const hit = ttCache.get(airline.routes);
-  if (hit && hit.retime === airline.retime) return hit.tt;
+export function numbering(airline: Airline, db: AirportDb): Numbering {
+  const hit = numCache.get(airline.routes);
+  if (hit) return hit;
   const counters: Record<Band, number> = { ...BAND_START };
-  const legs: Leg[] = [];
-  const byNum = new Map<number, Leg>();
-  const byRoute = new Map<string, { plan: PlannedRun; out: Leg; ret: Leg }[]>();
+  const byRoute = new Map<string, number[]>();
+  const routeOf = new Map<number, Route>();
   for (const route of airline.routes) {
     const a = db.byCode.get(route.from);
     const b = db.byCode.get(route.to);
     if (!a || !b) continue;
     const km = distanceKm(a.lat, a.lon, b.lat, b.lon);
-    const list: { plan: PlannedRun; out: Leg; ret: Leg }[] = [];
-    for (const p of planRoute(route, db, airline.retime?.[route.id])) {
-      const svc = p.svc === 0 ? route.base : route.supplements[p.svc - 1];
-      const bd = band(km, primaryAircraft(route.base) || p.aircraft);
-      const num = counters[bd];
-      counters[bd] += 2;
-      const seasonId = p.svc === 0 ? undefined : route.supplements[p.svc - 1].seasonId;
-      const shift = Math.floor(p.ret / 1440);
-      const out: Leg = {
-        num, route, svc: p.svc, run: p.run, dir: 'out', from: route.from, to: route.to, aircraft: p.aircraft,
-        dep: p.dep, block: p.outBlock, days: p.days, seasonId, set: p.set.dep || p.set.day, pairNum: num + 1,
-      };
-      const ret: Leg = {
-        num: num + 1, route, svc: p.svc, run: p.run, dir: 'ret', from: route.to, to: route.from, aircraft: p.aircraft,
-        dep: mod(p.ret, 1440), block: p.retBlock, days: p.days.map((d) => mod(d + shift, 7)).sort(), seasonId,
-        set: p.set.ret, pairNum: num,
-      };
-      void svc;
+    const nums: number[] = [];
+    for (const svc of [route.base, ...route.supplements]) {
+      for (let i = 0; i < svc.count; i++) {
+        const bd = band(km, primaryAircraft(route.base) || svc.runs[i] || '');
+        const num = counters[bd];
+        counters[bd] += 2;
+        nums.push(num);
+        routeOf.set(num, route);
+        routeOf.set(num + 1, route);
+      }
+    }
+    byRoute.set(route.id, nums);
+  }
+  const res = { byRoute, routeOf };
+  numCache.set(airline.routes, res);
+  return res;
+}
+
+export type RouteRun = { plan: PlannedRun; out: Leg; ret: Leg };
+const legCache = new WeakMap<PlannedRun[], { nums: number[]; runs: RouteRun[] }>();
+
+/** One route's flights with numbers. Plans only this route. */
+export function routeLegs(airline: Airline, db: AirportDb, route: Route): RouteRun[] {
+  const plans = planRoute(route, db, airline.retime?.[route.id]);
+  const nums = numbering(airline, db).byRoute.get(route.id) || [];
+  const hit = legCache.get(plans);
+  if (hit && hit.nums.length === nums.length && hit.nums.every((n, i) => n === nums[i])) return hit.runs;
+  const runs = plans.map((p, i): RouteRun => {
+    const num = nums[i];
+    const seasonId = p.svc === 0 ? undefined : route.supplements[p.svc - 1].seasonId;
+    const shift = Math.floor(p.ret / 1440);
+    const out: Leg = {
+      num, route, svc: p.svc, run: p.run, dir: 'out', from: route.from, to: route.to, aircraft: p.aircraft,
+      dep: p.dep, block: p.outBlock, days: p.days, seasonId, set: p.set.dep || p.set.day, pairNum: num + 1,
+    };
+    const ret: Leg = {
+      num: num + 1, route, svc: p.svc, run: p.run, dir: 'ret', from: route.to, to: route.from, aircraft: p.aircraft,
+      dep: mod(p.ret, 1440), block: p.retBlock, days: p.days.map((d) => mod(d + shift, 7)).sort(), seasonId,
+      set: p.set.ret, pairNum: num,
+    };
+    return { plan: p, out, ret };
+  });
+  legCache.set(plans, { nums, runs });
+  return runs;
+}
+
+/** A single flight by number, planning only its route. */
+export function legByNum(airline: Airline, db: AirportDb, num: number): Leg | undefined {
+  const route = numbering(airline, db).routeOf.get(num);
+  if (!route) return undefined;
+  for (const r of routeLegs(airline, db, route)) {
+    if (r.out.num === num) return r.out;
+    if (r.ret.num === num) return r.ret;
+  }
+  return undefined;
+}
+
+const ttCache = new WeakMap<Route[], { retime?: Retime; tt: Timetable }>();
+
+/** Every flight the airline operates. Plans every route, so only used by boards and rotations. */
+export function timetable(airline: Airline, db: AirportDb): Timetable {
+  const hit = ttCache.get(airline.routes);
+  if (hit && hit.retime === airline.retime) return hit.tt;
+  const legs: Leg[] = [];
+  const byNum = new Map<number, Leg>();
+  const byRoute = new Map<string, RouteRun[]>();
+  for (const route of airline.routes) {
+    const runs = routeLegs(airline, db, route);
+    for (const { out, ret } of runs) {
       legs.push(out, ret);
       byNum.set(out.num, out);
       byNum.set(ret.num, ret);
-      list.push({ plan: p, out, ret });
     }
-    byRoute.set(route.id, list);
+    byRoute.set(route.id, runs);
   }
   const tt = { legs, byNum, byRoute };
   ttCache.set(airline.routes, { retime: airline.retime, tt });

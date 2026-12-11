@@ -364,13 +364,13 @@ await check('map: arcs, airports and tooltip', async () => {
 
 await check('map: labels only on hover; clicking a city highlights its routes', async () => {
   await page.locator('.map .ap[data-iata=MAN]').waitFor();
-  assert.equal(await page.locator('.map .ap text').count(), 0);
+  assert.equal(await page.locator('.map .labels text').count(), 0);
   const man = page.locator('.map .ap[data-iata=MAN] .ap-hit');
   await man.dispatchEvent('mousemove', { bubbles: true });
-  await page.locator('.map .ap[data-iata=MAN] text').waitFor();
-  assert.equal(await page.locator('.map .ap text').count(), 1);
+  await page.locator('.map .labels text[data-iata=MAN]').waitFor();
+  assert.equal(await page.locator('.map .labels text').count(), 1);
   await man.dispatchEvent('mouseout', { bubbles: true });
-  await page.waitForFunction(() => document.querySelectorAll('.map .ap text').length === 0);
+  await page.waitForFunction(() => document.querySelectorAll('.map .labels text').length === 0);
   await man.dispatchEvent('click', { bubbles: true });
   assert.equal(await page.locator('.map .arc.focus').count(), 2); // MAN-DUB, MAN-ORD
   assert.equal(await page.locator('.map .arc.dim').count(), 9);
@@ -539,6 +539,7 @@ await check('rotations: built only on Update', async () => {
 
 await check('seasons: add, edit months, delete in-use season', async () => {
   await page.getByRole('link', { name: 'Seasons' }).click();
+  await page.locator('.seasons-table tbody tr').first().waitFor();
   assert.equal(await page.locator('.seasons-table tbody tr').count(), 4);
   await page.getByRole('button', { name: '+ Season' }).click();
   const last = page.locator('.seasons-table tbody tr').last();

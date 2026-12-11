@@ -1,17 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { loadAirports, type AirportDb } from '../lib/airports';
 import type { Airline } from '../lib/types';
 import { dedupeRoutes } from '../lib/schedule';
 import { linkHandler, navigate } from '../router';
 import { RoutesTab } from './RoutesTab';
-import { FleetTab } from './FleetTab';
-import { SeasonsTab } from './SeasonsTab';
-import { DetailsTab } from './DetailsTab';
-import { ViewMode } from './ViewMode';
-import { BoardTab } from './BoardTab';
-import { RotationsTab } from './RotationsTab';
-import { FlightPage } from './FlightPage';
+
+// Only the Routes tab is in the main bundle; everything else loads when opened.
+const FleetTab = lazy(() => import('./FleetTab').then((m) => ({ default: m.FleetTab })));
+const SeasonsTab = lazy(() => import('./SeasonsTab').then((m) => ({ default: m.SeasonsTab })));
+const DetailsTab = lazy(() => import('./DetailsTab').then((m) => ({ default: m.DetailsTab })));
+const ViewMode = lazy(() => import('./ViewMode').then((m) => ({ default: m.ViewMode })));
+const BoardTab = lazy(() => import('./BoardTab').then((m) => ({ default: m.BoardTab })));
+const RotationsTab = lazy(() => import('./RotationsTab').then((m) => ({ default: m.RotationsTab })));
+const FlightPage = lazy(() => import('./FlightPage').then((m) => ({ default: m.FlightPage })));
 
 export type Tab = 'routes' | 'fleet' | 'seasons' | 'details' | 'view' | 'board' | 'rotations' | 'flight';
 /** record: false keeps the change out of undo history (e.g. generated data). */
@@ -229,6 +231,7 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
           {save === 'saved' ? 'Saved' : save === 'error' ? 'Not saved' : 'Saving…'}
         </span>
       </header>
+      <Suspense fallback={<div className="page muted">Loading…</div>}>
       {tab === 'routes' && <RoutesTab airline={airline} db={db} update={update} />}
       {tab === 'fleet' && <FleetTab airline={airline} update={update} />}
       {tab === 'seasons' && <SeasonsTab airline={airline} update={update} />}
@@ -237,6 +240,7 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
       {tab === 'board' && <BoardTab airline={airline} db={db} airport={arg} />}
       {tab === 'rotations' && <RotationsTab airline={airline} db={db} update={update} />}
       {tab === 'flight' && <FlightPage airline={airline} db={db} num={Number(arg)} />}
+      </Suspense>
     </div>
   );
 }

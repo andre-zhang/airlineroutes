@@ -23,8 +23,9 @@ export function convert(km: number, units: Units): number {
   return km * FACTOR[units];
 }
 
+const intFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 export function formatDistance(km: number, units: Units): string {
-  return `${Math.round(convert(km, units)).toLocaleString('en-US')} ${units}`;
+  return `${intFormat.format(Math.round(convert(km, units)))} ${units}`;
 }
 
 export const DEFAULT_CRUISE_KMH = 840;

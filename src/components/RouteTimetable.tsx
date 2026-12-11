@@ -2,7 +2,7 @@ import { Fragment } from 'react';
 import type { AirportDb } from '../lib/airports';
 import { aircraftLabel } from '../lib/aircraft';
 import { DAYS, mod, todayYmd } from '../lib/time';
-import { airlineCode, arrivalLocal, convertMinutes, homeZone, timetable, type Leg } from '../lib/timetable';
+import { airlineCode, arrivalLocal, convertMinutes, homeZone, routeLegs, type Leg } from '../lib/timetable';
 import { formatMonths } from '../lib/schedule';
 import type { Airline, Route, RunTime, Service, Supplement } from '../lib/types';
 import { linkHandler } from '../router';
@@ -29,7 +29,7 @@ export function RouteTimetable({ airline, db, route, onChange }: { airline: Airl
   const [mode] = useTimeMode();
   const home = homeZone(airline, db);
   const date = todayYmd();
-  const rows = timetable(airline, db).byRoute.get(route.id) || [];
+  const rows = routeLegs(airline, db, route);
   const code = airlineCode(airline);
   const tzOf = (c: string) => db.byCode.get(c)?.tz || 'UTC';
   if (!rows.length) return null;

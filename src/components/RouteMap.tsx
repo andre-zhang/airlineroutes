@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { geoNaturalEarth1, geoPath, geoGraticule10, type GeoProjection } from 'd3-geo';
 import { zoom as d3zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from 'd3-zoom';
 import { select } from 'd3-selection';
@@ -63,6 +63,8 @@ interface Props {
   fitKey?: string | number;
   className?: string;
 }
+
+const baseCache = new Map<string, { landD: string; bordersD: string; sphereD: string; gratD: string }>();
 
 const MIN_K = 1;
 const MAX_K = 40;
@@ -154,20 +156,39 @@ export function RouteMap({ db, routes, hubs, color, units, selectedId, focusAirp
   }, [size.w, size.h, centerLon]);
 
   const path = useMemo(() => (projection ? geoPath(projection) : null), [projection]);
-  const landD = useMemo(() => (path && world ? path(world.land) || '' : ''), [path, world]);
-  const bordersD = useMemo(() => (path && world ? path(world.borders) || '' : ''), [path, world]);
-  const sphereD = useMemo(() => (path ? path({ type: 'Sphere' }) || '' : ''), [path]);
-  const gratD = useMemo(() => (path ? path(geoGraticule10()) || '' : ''), [path]);
-  const arcs = useMemo(
-    () =>
-      path
-        ? pairs.map((p) => ({
-            p,
-            d: path({ type: 'LineString', coordinates: [[p.a.lon, p.a.lat], [p.b.lon, p.b.lat]] }) || '',
-          }))
-        : [],
-    [path, pairs],
-  );
+  // The world outline is costly to project; reuse it across pages for the same size and centre.
+  const base = useMemo(() => {
+    if (!path) return { landD: '', bordersD: '', sphereD: '', gratD: '' };
+    const key = `${size.w}x${size.h}|${centerLon}|${world ? 1 : 0}`;
+    let hit = baseCache.get(key);
+    if (!hit) {
+      hit = {
+        landD: world ? path(world.land) || '' : '',
+        bordersD: world ? path(world.borders) || '' : '',
+        sphereD: path({ type: 'Sphere' }) || '',
+        gratD: path(geoGraticule10()) || '',
+      };
+      if (baseCache.size > 12) baseCache.clear();
+      baseCache.set(key, hit);
+    }
+    return hit;
+  }, [path, world, size.w, size.h, centerLon]);
+  const { landD, bordersD, sphereD, gratD } = base;
+  // Arc paths are the expensive part; keep them between renders and only compute new ones.
+  const arcCache = useRef<{ path: unknown; m: Map<string, string> }>({ path: null, m: new Map() });
+  const arcs = useMemo(() => {
+    if (!path) return [];
+    if (arcCache.current.path !== path) arcCache.current = { path, m: new Map() };
+    const m = arcCache.current.m;
+    return pairs.map((p) => {
+      let d = m.get(p.key);
+      if (d === undefined) {
+        d = path({ type: 'LineString', coordinates: [[p.a.lon, p.a.lat], [p.b.lon, p.b.lat]] }) || '';
+        m.set(p.key, d);
+      }
+      return { p, d };
+    });
+  }, [path, pairs]);
 
   // Zoom behaviour
   useEffect(() => {
@@ -229,25 +250,49 @@ export function RouteMap({ db, routes, hubs, color, units, selectedId, focusAirp
   });
 
   const k = t.k;
-  const maxWeekly = Math.max(1, ...pairs.map((p) => p.weekly));
-  const strokeFor = (p: Pair) => 1 + 3 * Math.sqrt(p.weekly / maxWeekly);
-  const maxAp = Math.max(1, ...airports.map((x) => x.weekly));
-  const hubSet = new Set(hubs);
-  const hl = new Set(highlightAirports || []);
-  const selectedPair = selectedId ? pairs.find((p) => p.routes.some((r) => r.route.id === selectedId))?.key : undefined;
+  const hl = useMemo(() => new Set(highlightAirports || []), [(highlightAirports || []).join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  const selectedPair = useMemo(
+    () => (selectedId ? pairs.find((p) => p.routes.some((r) => r.route.id === selectedId))?.key : undefined),
+    [selectedId, pairs],
+  );
+  const pairByKey = useMemo(() => new Map(pairs.map((p) => [p.key, p])), [pairs]);
+  const apByCode = useMemo(() => new Map(airports.map((x) => [x.a.iata, x.a])), [airports]);
+
+  // Handlers are stable so the memoised layers don't re-render on hover or parent renders.
+  const cbs = useRef({ onSelectRoute, onAirportClick, pairByKey, apByCode });
+  cbs.current = { onSelectRoute, onAirportClick, pairByKey, apByCode };
+  const place = useCallback((e: React.MouseEvent) => {
+    const r = wrap.current!.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }, []);
+  const handlers = useMemo<LayerHandlers>(
+    () => ({
+      arcMove: (e) => {
+        const pair = cbs.current.pairByKey.get((e.currentTarget as Element).getAttribute('data-pair') || '');
+        if (pair) setHover({ ...place(e), pair });
+      },
+      arcClick: (e) => {
+        const pair = cbs.current.pairByKey.get((e.currentTarget as Element).getAttribute('data-pair') || '');
+        if (pair) cbs.current.onSelectRoute?.(pair.routes[0].route.id);
+      },
+      apMove: (e) => {
+        const airport = cbs.current.apByCode.get((e.currentTarget as Element).getAttribute('data-iata') || '');
+        if (airport) setHover({ ...place(e), airport });
+      },
+      apClick: (e) => {
+        e.stopPropagation();
+        const code = (e.currentTarget as Element).getAttribute('data-iata');
+        if (code) cbs.current.onAirportClick?.(code);
+      },
+      leave: () => setHover(null),
+    }),
+    [place],
+  );
+
   // Labels only for the hovered, focused or highlighted airport.
   const hoverCode = hover?.airport?.iata;
-  const labelled = new Set<string>([...(hoverCode ? [hoverCode] : []), ...(focusAirport ? [focusAirport] : []), ...hl]);
-  const linked = new Set<string>();
-  if (focusAirport) {
-    linked.add(focusAirport);
-    for (const p of pairs) if (p.a.iata === focusAirport || p.b.iata === focusAirport) linked.add(p.a.iata === focusAirport ? p.b.iata : p.a.iata);
-  }
-
-  const onMove = (e: React.MouseEvent, data: { pair?: Pair; airport?: Airport }) => {
-    const r = wrap.current!.getBoundingClientRect();
-    setHover({ x: e.clientX - r.left, y: e.clientY - r.top, ...data });
-  };
+  const labelled = [...new Set([...(hoverCode ? [hoverCode] : []), ...(focusAirport ? [focusAirport] : []), ...hl])];
+  const hubSet = useMemo(() => new Set(hubs), [hubs]);
 
   return (
     <div className={`map ${className || ''}`} ref={wrap} onMouseLeave={() => setHover(null)}>
@@ -259,53 +304,25 @@ export function RouteMap({ db, routes, hubs, color, units, selectedId, focusAirp
             <path d={landD} className="land" />
           </g>
           <path d={bordersD} className="borders" />
-          {arcs.map(({ p, d }) => {
-            const sel = p.key === selectedPair;
-            const touches = focusAirport ? p.a.iata === focusAirport || p.b.iata === focusAirport : false;
-            const cls = focusAirport ? (touches ? ' focus' : ' dim') : '';
-            return (
-              <g key={p.key} className={`arc${sel ? ' selected' : ''}${cls}`} data-pair={p.key}>
-                <path d={d} className="arc-line" stroke={color} strokeWidth={sel ? strokeFor(p) + 1.5 : strokeFor(p)} />
-                <path
-                  d={d}
-                  className="arc-hit"
-                  data-pair={p.key}
-                  onMouseMove={(e) => onMove(e, { pair: p })}
-                  onMouseLeave={() => setHover(null)}
-                  onClick={() => onSelectRoute?.(p.routes[0].route.id)}
-                />
-              </g>
-            );
-          })}
-          {projection &&
-            airports.map(({ a, weekly }) => {
-              const xy = projection([a.lon, a.lat]);
-              if (!xy) return null;
-              const hub = hubSet.has(a.iata);
-              const r = (hub ? 4.5 : 2 + 2.5 * Math.sqrt(weekly / maxAp)) / Math.sqrt(k);
-              return (
-                <g
-                  key={a.iata}
-                  className={`ap${hub ? ' hub' : ''}${hl.has(a.iata) || a.iata === focusAirport ? ' hl' : ''}${focusAirport && !linked.has(a.iata) ? ' dim' : ''}`}
-                  transform={`translate(${xy[0]},${xy[1]})`}
-                  onMouseMove={(e) => onMove(e, { airport: a })}
-                  onMouseLeave={() => setHover(null)}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onAirportClick?.(a.iata);
-                  }}
-                  data-iata={a.iata}
-                >
-                  <circle r={r} />
-                  <circle r={Math.max(r, 7 / k)} className="ap-hit" />
-                  {labelled.has(a.iata) && (
-                    <text x={r + 2 / k} y={-r - 1 / k} style={{ fontSize: `${(hub ? 11 : 10) / k}px` }}>
-                      {a.iata}
-                    </text>
-                  )}
-                </g>
-              );
-            })}
+          <ArcsLayer arcs={arcs} selectedPair={selectedPair} focusAirport={focusAirport || null} color={color} h={handlers} />
+          {projection && (
+            <AirportsLayer airports={airports} projection={projection} k={k} hubs={hubSet} hl={hl} focusAirport={focusAirport || null} pairs={pairs} h={handlers} />
+          )}
+          {projection && (
+            <g className="labels">
+              {labelled.map((code) => {
+                const a = apByCode.get(code) || db.byCode.get(code);
+                const xy = a && projection([a.lon, a.lat]);
+                if (!a || !xy) return null;
+                const hub = hubSet.has(code);
+                return (
+                  <text key={code} data-iata={code} x={xy[0] + 6 / k} y={xy[1] - 5 / k} style={{ fontSize: `${(hub ? 11 : 10) / k}px` }} className={hub ? 'hub' : ''}>
+                    {code}
+                  </text>
+                );
+              })}
+            </g>
+          )}
         </g>
       </svg>
       <div className="map-controls">
@@ -327,6 +344,97 @@ export function RouteMap({ db, routes, hubs, color, units, selectedId, focusAirp
     </div>
   );
 }
+
+interface LayerHandlers {
+  arcMove: (e: React.MouseEvent) => void;
+  arcClick: (e: React.MouseEvent) => void;
+  apMove: (e: React.MouseEvent) => void;
+  apClick: (e: React.MouseEvent) => void;
+  leave: () => void;
+}
+
+const ArcsLayer = memo(function ArcsLayer({
+  arcs,
+  selectedPair,
+  focusAirport,
+  color,
+  h,
+}: {
+  arcs: { p: Pair; d: string }[];
+  selectedPair?: string;
+  focusAirport: string | null;
+  color: string;
+  h: LayerHandlers;
+}) {
+  const maxWeekly = Math.max(1, ...arcs.map(({ p }) => p.weekly));
+  const strokeFor = (p: Pair) => 1 + 3 * Math.sqrt(p.weekly / maxWeekly);
+  return (
+    <g className="arcs">
+      {arcs.map(({ p, d }) => {
+        const sel = p.key === selectedPair;
+        const touches = focusAirport ? p.a.iata === focusAirport || p.b.iata === focusAirport : false;
+        const cls = focusAirport ? (touches ? ' focus' : ' dim') : '';
+        return (
+          <g key={p.key} className={`arc${sel ? ' selected' : ''}${cls}`} data-pair={p.key}>
+            <path d={d} className="arc-line" stroke={color} strokeWidth={sel ? strokeFor(p) + 1.5 : strokeFor(p)} />
+            <path d={d} className="arc-hit" data-pair={p.key} onMouseMove={h.arcMove} onMouseLeave={h.leave} onClick={h.arcClick} />
+          </g>
+        );
+      })}
+    </g>
+  );
+});
+
+const AirportsLayer = memo(function AirportsLayer({
+  airports,
+  projection,
+  k,
+  hubs,
+  hl,
+  focusAirport,
+  pairs,
+  h,
+}: {
+  airports: { a: Airport; weekly: number }[];
+  projection: GeoProjection;
+  k: number;
+  hubs: Set<string>;
+  hl: Set<string>;
+  focusAirport: string | null;
+  pairs: Pair[];
+  h: LayerHandlers;
+}) {
+  const maxAp = Math.max(1, ...airports.map((x) => x.weekly));
+  const linked = new Set<string>();
+  if (focusAirport) {
+    linked.add(focusAirport);
+    for (const p of pairs) if (p.a.iata === focusAirport || p.b.iata === focusAirport) linked.add(p.a.iata === focusAirport ? p.b.iata : p.a.iata);
+  }
+  return (
+    <g className="airports">
+      {airports.map(({ a, weekly }) => {
+        const xy = projection([a.lon, a.lat]);
+        if (!xy) return null;
+        const hub = hubs.has(a.iata);
+        const r = (hub ? 4.5 : 2 + 2.5 * Math.sqrt(weekly / maxAp)) / Math.sqrt(k);
+        return (
+          <g
+            key={a.iata}
+            className={`ap${hub ? ' hub' : ''}${hl.has(a.iata) || a.iata === focusAirport ? ' hl' : ''}${focusAirport && !linked.has(a.iata) ? ' dim' : ''}`}
+            transform={`translate(${xy[0]},${xy[1]})`}
+            onMouseMove={h.apMove}
+            onMouseLeave={h.leave}
+            onClick={h.apClick}
+            data-iata={a.iata}
+          >
+            <circle r={r} />
+            <circle r={Math.max(r, 7 / k)} className="ap-hit" />
+          </g>
+        );
+      })}
+    </g>
+  );
+});
 
 function PairInfo({ pair, units }: { pair: Pair; units: Units }) {
   return (

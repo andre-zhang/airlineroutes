@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AirportDb } from '../lib/airports';
 import type { Airline, Per, Route } from '../lib/types';
 import type { Update } from './AirlinePage';
 import { RouteMap } from '../components/RouteMap';
+import { useRowLimit } from '../components/useRowLimit';
 import { AirportInput, type AirportInputHandle } from '../components/AirportInput';
 import { AircraftSelect, FrequencyInput, ServiceEditor } from '../components/ServiceEditor';
 import { aircraftById, aircraftLabel } from '../lib/aircraft';
@@ -12,7 +13,16 @@ import {
   weeklyFlights, weeklySeats, type RouteStats,
 } from '../lib/schedule';
 import { linkHandler } from '../router';
-import { RouteTimetable } from '../components/RouteTimetable';
+import type { Season, Units } from '../lib/types';
+
+// The schedule is only needed once a route is opened, so its code loads then.
+const RouteTimetable = lazy(() => import('../components/RouteTimetable').then((m) => ({ default: m.RouteTimetable })));
+
+const statsCache = new WeakMap<Route, RouteStats | null>();
+function cachedStats(r: Route, db: AirportDb): RouteStats | null {
+  if (!statsCache.has(r)) statsCache.set(r, routeStats(r, db));
+  return statsCache.get(r)!;
+}
 
 type SortKey = 'added' | 'route' | 'distance' | 'weekly';
 
@@ -70,7 +80,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
 
   const stats = useMemo(() => {
     const m = new Map<string, RouteStats | null>();
-    for (const r of airline.routes) m.set(r.id, routeStats(r, db));
+    for (const r of airline.routes) m.set(r.id, cachedStats(r, db));
     return m;
   }, [airline.routes, db]);
 
@@ -108,6 +118,9 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
     });
   }, [airline.routes, filter, focus, sort, stats, db]);
 
+  const selIndex = selectedId ? rows.findIndex(({ r }) => r.id === selectedId) + 1 : 0;
+  const rowLimit = useRowLimit(rows.length, `${filter}|${focus}|${sort.key}|${sort.dir}`, selIndex);
+
   const totals = useMemo(() => {
     let flights = 0;
     let seats = 0;
@@ -129,6 +142,19 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
     setChecked(new Set());
     if (selectedId && ids.has(selectedId)) setSelectedId(null);
   };
+
+  const selectToggle = useCallback((id: string, open: boolean) => select(open ? null : id), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleCheck = useCallback(
+    (id: string) =>
+      setChecked((s) => {
+        const n = new Set(s);
+        if (n.has(id)) n.delete(id);
+        else n.add(id);
+        return n;
+      }),
+    [],
+  );
+  const mapRoutes = useMemo(() => airline.routes.map((route) => ({ route, services: [route.base] })), [airline.routes]);
 
   const select = (id: string | null) => {
     setChecked(new Set());
@@ -182,7 +208,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
       <div className="routes-main">
         <RouteMap
           db={db}
-          routes={airline.routes.map((route) => ({ route, services: [route.base] }))}
+          routes={mapRoutes}
           hubs={airline.hubs}
           color={airline.color}
           units={airline.units}
@@ -236,60 +262,28 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
                 </tr>
               </thead>
               <tbody>
-                {rows.map(({ r, i }) => {
-                  const st = stats.get(r.id);
-                  const open = selectedId === r.id && checkedIds.size === 0;
-                  const a = db.byCode.get(r.from);
-                  const b = db.byCode.get(r.to);
-                  const mix = aircraftMix(r.base);
-                  return (
-                    <tr
-                      key={r.id}
-                      id={`route-${r.id}`}
-                      className={`route-row${open ? ' open' : ''}${checked.has(r.id) ? ' checked' : ''}`}
-                      onClick={() => select(open ? null : r.id)}
-                    >
-                      <td className="check" onClick={(e) => e.stopPropagation()}>
-                        <input
-                          type="checkbox"
-                          aria-label={`Select ${r.from}-${r.to}`}
-                          checked={checked.has(r.id)}
-                          onChange={() =>
-                            setChecked((s) => {
-                              const n = new Set(s);
-                              if (n.has(r.id)) n.delete(r.id);
-                              else n.add(r.id);
-                              return n;
-                            })
-                          }
-                        />
-                      </td>
-                      <td className="mono strong">
-                        {r.from} ⇄ {r.to}
-                      </td>
-                      <td className="cities">
-                        {a?.city || a?.name || '?'} – {b?.city || b?.name || '?'}
-                      </td>
-                      <td className="num">{st ? formatDistance(st.km, airline.units) : '–'}</td>
-                      <td className="num">{st ? formatDuration(st.minutes) : '–'}</td>
-                      <td>{formatService(r.base)}</td>
-                      <td>
-                        {mix.length ? mix.map((m) => `${aircraftLabel(m.id)}${mix.length > 1 ? ` ×${m.n}` : ''}`).join(', ') : <span className="warn-text">unassigned</span>}
-                        {r.base.runs.some((x) => !x) && mix.length > 0 && <span className="warn-text"> +unassigned</span>}
-                        {st && st.outOfRange.length > 0 && <span className="warn-text" title={`Out of range: ${st.outOfRange.map((x) => x.model).join(', ')}`}> ⚠ range</span>}
-                      </td>
-                      <td className="muted">
-                        {r.supplements
-                          .map((s) => {
-                            const season = airline.seasons.find((x) => x.id === s.seasonId);
-                            return `+${formatService(s)} ${season?.name || '?'}`;
-                          })
-                          .join('; ') || '—'}
-                      </td>
-                      <td className="num muted">{i + 1}</td>
-                    </tr>
-                  );
-                })}
+                {rows.slice(0, rowLimit.shown).map(({ r, i }) => (
+                  <RouteRow
+                    key={r.id}
+                    r={r}
+                    i={i}
+                    st={stats.get(r.id) || null}
+                    open={selectedId === r.id && checkedIds.size === 0}
+                    checked={checked.has(r.id)}
+                    db={db}
+                    units={airline.units}
+                    seasons={airline.seasons}
+                    onSelect={selectToggle}
+                    onCheck={toggleCheck}
+                  />
+                ))}
+                {rowLimit.more && (
+                  <tr ref={rowLimit.sentinel} className="more-rows">
+                    <td colSpan={9} className="muted">
+                      {rowLimit.shown} of {rows.length}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           )}
@@ -635,7 +629,9 @@ function EditRoutePanel({
         endpointError={endpointError}
       />
       <h4 className="bar">Schedule</h4>
-      <RouteTimetable airline={airline} db={db} route={route} onChange={onChange} />
+      <Suspense fallback={<p className="muted">Loading…</p>}>
+        <RouteTimetable airline={airline} db={db} route={route} onChange={onChange} />
+      </Suspense>
       <div className="re-footer">
         <button type="button" className="danger" onClick={onDelete}>
           Delete route
@@ -698,3 +694,61 @@ function BatchPanel({ airline, ids, update, onDelete, onClear }: { airline: Airl
     </div>
   );
 }
+
+const RouteRow = memo(function RouteRow({
+  r,
+  i,
+  st,
+  open,
+  checked,
+  db,
+  units,
+  seasons,
+  onSelect,
+  onCheck,
+}: {
+  r: Route;
+  i: number;
+  st: RouteStats | null;
+  open: boolean;
+  checked: boolean;
+  db: AirportDb;
+  units: Units;
+  seasons: Season[];
+  onSelect: (id: string, open: boolean) => void;
+  onCheck: (id: string) => void;
+}) {
+  const a = db.byCode.get(r.from);
+  const b = db.byCode.get(r.to);
+  const mix = aircraftMix(r.base);
+  return (
+    <tr id={`route-${r.id}`} className={`route-row${open ? ' open' : ''}${checked ? ' checked' : ''}`} onClick={() => onSelect(r.id, open)}>
+      <td className="check" onClick={(e) => e.stopPropagation()}>
+        <input type="checkbox" aria-label={`Select ${r.from}-${r.to}`} checked={checked} onChange={() => onCheck(r.id)} />
+      </td>
+      <td className="mono strong">
+        {r.from} ⇄ {r.to}
+      </td>
+      <td className="cities">
+        {a?.city || a?.name || '?'} – {b?.city || b?.name || '?'}
+      </td>
+      <td className="num">{st ? formatDistance(st.km, units) : '–'}</td>
+      <td className="num">{st ? formatDuration(st.minutes) : '–'}</td>
+      <td>{formatService(r.base)}</td>
+      <td>
+        {mix.length ? mix.map((m) => `${aircraftLabel(m.id)}${mix.length > 1 ? ` ×${m.n}` : ''}`).join(', ') : <span className="warn-text">unassigned</span>}
+        {r.base.runs.some((x) => !x) && mix.length > 0 && <span className="warn-text"> +unassigned</span>}
+        {st && st.outOfRange.length > 0 && <span className="warn-text" title={`Out of range: ${st.outOfRange.map((x) => x.model).join(', ')}`}> ⚠ range</span>}
+      </td>
+      <td className="muted">
+        {r.supplements
+          .map((s) => {
+            const season = seasons.find((x) => x.id === s.seasonId);
+            return `+${formatService(s)} ${season?.name || '?'}`;
+          })
+          .join('; ') || '—'}
+      </td>
+      <td className="num muted">{i + 1}</td>
+    </tr>
+  );
+});

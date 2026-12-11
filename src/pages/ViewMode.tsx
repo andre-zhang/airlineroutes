@@ -1,8 +1,9 @@
-import { Fragment, useMemo, useState } from 'react';
-import { RouteTimetable } from '../components/RouteTimetable';
+import { Fragment, lazy, Suspense, useMemo, useState } from 'react';
+const RouteTimetable = lazy(() => import('../components/RouteTimetable').then((m) => ({ default: m.RouteTimetable })));
 import type { AirportDb } from '../lib/airports';
 import type { Airline } from '../lib/types';
 import { RouteMap, type MapRoute } from '../components/RouteMap';
+import { useRowLimit } from '../components/useRowLimit';
 import { aircraftById, aircraftLabel } from '../lib/aircraft';
 import { convert, formatDistance, formatDuration, haul, HAUL_LABEL, type Haul, blockMinutes } from '../lib/geo';
 import { aircraftMix, MONTHS, routeStats, servicesFor, weeklyFlights, weeklySeats } from '../lib/schedule';
@@ -80,6 +81,16 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
     }
     return { flights, seats, airports: aps.size, longest };
   }, [shown]);
+
+  const listRows = useMemo(
+    () =>
+      shown
+        .filter(({ route }) => !focus || route.from === focus || route.to === focus)
+        .sort((a, b) => a.route.from.localeCompare(b.route.from) || a.route.to.localeCompare(b.route.to)),
+    [shown, focus],
+  );
+  const selIndex = selectedId ? listRows.findIndex(({ route }) => route.id === selectedId) + 1 : 0;
+  const rowLimit = useRowLimit(listRows.length, `${JSON.stringify(f)}|${focus}`, selIndex);
 
   const active = JSON.stringify(f) !== JSON.stringify(EMPTY);
   const fitKey = `${f.origins.join()}|${f.dests.join()}|${f.aircraft.join()}|${f.hauls.join()}|${f.minDist}|${f.maxDist}`;
@@ -210,10 +221,7 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
                 </tr>
               </thead>
               <tbody>
-                {shown
-                  .filter(({ route }) => !focus || route.from === focus || route.to === focus)
-                  .sort((a, b) => a.route.from.localeCompare(b.route.from) || a.route.to.localeCompare(b.route.to))
-                  .map(({ route, stats, services }) => {
+                {listRows.slice(0, rowLimit.shown).map(({ route, stats, services }) => {
                     const mix = aircraftMix({ count: 0, per: 'day', runs: services.flatMap((s) => s.runs) });
                     const a = db.byCode.get(route.from);
                     const b = db.byCode.get(route.to);
@@ -239,13 +247,22 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
                       {selectedId === route.id && (
                         <tr className="tt-row">
                           <td colSpan={7}>
-                            <RouteTimetable airline={airline} db={db} route={route} />
+                            <Suspense fallback={null}>
+                              <RouteTimetable airline={airline} db={db} route={route} />
+                            </Suspense>
                           </td>
                         </tr>
                       )}
                       </Fragment>
                     );
                   })}
+                {rowLimit.more && (
+                  <tr ref={rowLimit.sentinel} className="more-rows">
+                    <td colSpan={7} className="muted">
+                      {rowLimit.shown} of {listRows.length}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           )}

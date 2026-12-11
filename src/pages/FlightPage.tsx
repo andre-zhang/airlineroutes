@@ -3,7 +3,7 @@ import { aircraftById, aircraftLabel } from '../lib/aircraft';
 import { distanceKm, formatDistance, formatDuration } from '../lib/geo';
 import { formatMonths } from '../lib/schedule';
 import { addDays, DAYS, formatYmd, nowIn, weekday, ymdString } from '../lib/time';
-import { airlineCode, arrivalLocal, convertMinutes, gateFor, homeZone, operatesOn, timetable } from '../lib/timetable';
+import { airlineCode, arrivalLocal, convertMinutes, gateFor, homeZone, operatesOn, legByNum } from '../lib/timetable';
 import { rotationSignature, tailFor } from '../lib/rotations';
 import type { Airline } from '../lib/types';
 import { linkHandler } from '../router';
@@ -14,7 +14,7 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
   const [mode] = useTimeMode();
   const home = homeZone(airline, db);
   const code = airlineCode(airline);
-  const leg = timetable(airline, db).byNum.get(num);
+  const leg = legByNum(airline, db, num);
   if (!leg)
     return (
       <div className="page">

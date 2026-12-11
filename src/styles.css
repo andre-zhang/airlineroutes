@@ -389,7 +389,7 @@ th.sortable:hover {
   stroke: none;
   cursor: pointer;
 }
-.map .ap text {
+.map .labels text {
   font-size: 10px;
   fill: var(--text);
   paint-order: stroke;
@@ -400,7 +400,7 @@ th.sortable:hover {
   pointer-events: none;
   font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
-.map .ap.hub text {
+.map .labels text.hub {
   font-weight: 700;
 }
 .map-controls {
