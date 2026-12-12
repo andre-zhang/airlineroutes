@@ -277,8 +277,11 @@ export function registrationCountry(airline: Airline, db: AirportDb): string {
   return db.byCode.get(airline.hubs[0] || '')?.country || db.byCode.get(airline.routes[0]?.from || '')?.country || 'CA';
 }
 
+/** Bump when generated times change, so saved rotations show as out of date. */
+const SCHEDULE_VERSION = 2;
+
 export function rotationSignature(airline: Airline): string {
-  return String(hash(JSON.stringify([airline.routes, airline.seasons, airline.hubs, airline.iata, airline.retime || {}])));
+  return String(hash(JSON.stringify([SCHEDULE_VERSION, airline.routes, airline.seasons, airline.hubs, airline.iata, airline.retime || {}])));
 }
 
 export function buildRotations(airline: Airline, db: AirportDb, month: number): RotationSnapshot {

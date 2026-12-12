@@ -224,3 +224,19 @@ describe('fleet count', () => {
   });
 });
 
+describe('night stops', () => {
+  it('a busy spoke gets an early departure and the timetable knows the return is next day', () => {
+    const r = route('YTZ', 'BOS', svc(8, 'day', 'dash8-400'));
+    const runs = planRoute(r, db);
+    const early = Math.min(...runs.map((p) => p.ret % 1440));
+    expect(early).toBeLessThanOrEqual(9.5 * 60);
+    const ns = runs.filter((p) => p.ret >= 1440);
+    expect(ns.length).toBeGreaterThan(0);
+    // the night stop's return leaves the next morning, after the aircraft landed the night before
+    for (const p of ns) expect(p.ret % 1440).toBeLessThan(12 * 60);
+    const tt = timetable(airline([r]), db);
+    const run = tt.byRoute.get(r.id)!.find((x) => x.plan.ret >= 1440)!;
+    expect(run.ret.days).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  });
+});
+

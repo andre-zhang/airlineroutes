@@ -219,7 +219,7 @@ function pickSlots(ctx: Ctx, n: number, block: number, seed: string, taken: numb
 }
 
 /** Return departure: soon after the turnaround if that's a sensible hour, else first thing next morning. */
-function pickReturn(ctx: Ctx, arrAbs: number, turn: number, retBlock: number, seed: string): number {
+function pickReturn(ctx: Ctx, arrAbs: number, turn: number, retBlock: number, seed: string, nightStop = false): number {
   const r = rng(hash(`ret|${seed}`));
   const earliest = Math.ceil((arrAbs + turn) / 5) * 5;
   const score = (t: number) => {
@@ -228,16 +228,18 @@ function pickReturn(ctx: Ctx, arrAbs: number, turn: number, retBlock: number, se
   };
   let best = earliest;
   let bestS = -1;
-  for (let t = earliest; t <= earliest + 180; t += 5) {
-    // Short turns keep aircraft flying; long-haul can wait a bit more for a good slot.
-    const s = score(t) * Math.exp(-(t - earliest) / (retBlock < 240 ? 45 : 100)) * (0.9 + 0.2 * r());
-    if (s > bestS) {
-      bestS = s;
-      best = t;
+  if (!nightStop) {
+    for (let t = earliest; t <= earliest + 180; t += 5) {
+      // Short turns keep aircraft flying; long-haul can wait a bit more for a good slot.
+      const s = score(t) * Math.exp(-(t - earliest) / (retBlock < 240 ? 45 : 100)) * (0.9 + 0.2 * r());
+      if (s > bestS) {
+        bestS = s;
+        best = t;
+      }
     }
+    // Long-haul happily leaves late at night (red-eye); short-haul stays overnight instead.
+    if (score(best) >= (retBlock >= 270 ? 0.08 : 0.15)) return best;
   }
-  // Long-haul happily leaves late at night (red-eye); short-haul stays overnight instead.
-  if (score(best) >= (retBlock >= 270 ? 0.08 : 0.15)) return best;
   // Night stop: leave the next morning.
   let day = Math.floor(earliest / 1440) * 1440;
   if (mod(earliest, 1440) > 12 * 60) day += 1440;
@@ -285,8 +287,13 @@ export function svcKey(route: Route, si: number): string {
 }
 
 // Generated slots don't depend on optimiser shifts, so the optimiser can replan a route cheaply.
-const slotCache = new WeakMap<Route, number[][]>();
-function routeSlots(route: Route, ctx: NonNullable<ReturnType<typeof routeCtx>>): number[][] {
+// Alongside each service's slots: which slot (if any) stays overnight at the far end.
+interface ServiceSlots {
+  slots: number[];
+  nightStop: number;
+}
+const slotCache = new WeakMap<Route, ServiceSlots[]>();
+function routeSlots(route: Route, ctx: Ctx): ServiceSlots[] {
   const hit = slotCache.get(route);
   if (hit) return hit;
   const taken: number[] = [];
@@ -294,12 +301,33 @@ function routeSlots(route: Route, ctx: NonNullable<ReturnType<typeof routeCtx>>)
   const res = [route.base, ...route.supplements].map((svc, si) => {
     const key = si === 0 ? 'base' : route.supplements[si - 1].id;
     const nSlots = svc.per === 'day' ? svc.count : Math.ceil(svc.count / 7);
-    const slots = pickSlots(ctx, nSlots, directionalBlock(ctx.km, primaryAircraft(svc), ctx.brgOut), `${pk}|${route.from}|${key}|${svc.per}`, taken);
+    const seed = `${pk}|${route.from}|${key}|${svc.per}`;
+    const ac = primaryAircraft(svc);
+    const outBlock = directionalBlock(ctx.km, ac, ctx.brgOut);
+    const slots = pickSlots(ctx, nSlots, outBlock, seed, taken);
     taken.push(...slots);
-    return slots;
+    return { slots, nightStop: svc.per === 'day' ? nightStopSlot(ctx, slots, ac, outBlock, seed) : -1 };
   });
   slotCache.set(route, res);
   return res;
+}
+
+/**
+ * A spoke served several times a day should see its first departure early in the
+ * morning, as at real airports: if every return would leave after 08:30 there,
+ * the day's last flight in (landing after 17:00) stays overnight and flies back
+ * first thing next morning instead of turning round late at night.
+ */
+function nightStopSlot(ctx: Ctx, slots: number[], ac: string, outBlock: number, seed: string): number {
+  const retBlock = directionalBlock(ctx.km, ac, ctx.brgRet);
+  if (slots.length < 2 || retBlock >= 270) return -1;
+  const turn = minTurn(ac, outBlock);
+  const arrs = slots.map((dep) => dep - ctx.offA + ctx.offB + outBlock);
+  const rets = arrs.map((arr, i) => pickReturn(ctx, arr, turn, retBlock, `${seed}|${i}|${slots[i]}`));
+  if (rets.some((t) => t >= 1440 || mod(t, 1440) <= 8.5 * 60)) return -1;
+  let last = 0;
+  for (let i = 1; i < arrs.length; i++) if (arrs[i] > arrs[last]) last = i;
+  return mod(arrs[last], 1440) >= 17 * 60 ? last : -1;
 }
 
 function planRouteUncached(route: Route, db: AirportDb, adjust?: Retime[string]): PlannedRun[] {
@@ -312,7 +340,7 @@ function planRouteUncached(route: Route, db: AirportDb, adjust?: Retime[string])
   services.forEach((svc, si) => {
     const key = si === 0 ? 'base' : route.supplements[si - 1].id;
     const seed = `${pk}|${route.from}|${key}|${svc.per}`;
-    const slots = allSlots[si];
+    const { slots, nightStop } = allSlots[si];
     for (let i = 0; i < svc.count; i++) {
       const ov: RunTime = svc.times?.[i] || {};
       const aircraft = svc.runs[i] || '';
@@ -336,7 +364,7 @@ function planRouteUncached(route: Route, db: AirportDb, adjust?: Retime[string])
         while (ret - 1440 >= arrAbs + 15) ret -= 1440;
       } else {
         const turn = minTurn(aircraft, outBlock);
-        ret = pickReturn(ctx, arrAbs, turn, retBlock, `${seed}|${i}|${dep}`);
+        ret = pickReturn(ctx, arrAbs, turn, retBlock, `${seed}|${i}|${dep}`, slot === nightStop);
         if (adj?.ret) {
           const r2 = ret + adj.ret;
           const day = Math.floor(r2 / 1440) * 1440;

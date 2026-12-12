@@ -715,6 +715,13 @@ await check('phone: view-first layout, editing behind menus', async () => {
   await m.locator('.m-routes table.tt').waitFor();
   assert.equal(await m.locator('.m-routes input.time-input').count(), 0); // read-only here
   await noOverflow('route timetable');
+  // Tapping the open card's codes goes to that route's editor.
+  const codes = (await m.locator('.m-edit-link').innerText()).match(/[A-Z]{3} ⇄ [A-Z]{3}/)[0];
+  await m.locator('.m-edit-link').click();
+  await m.waitForURL(`${BASE}/northwind`);
+  await m.locator('.editor-panel.sheet').waitFor();
+  assert.match(await m.locator('.editor-panel .panel-title').innerText(), new RegExp(codes));
+  await m.getByRole('button', { name: 'Close editor' }).click();
   // Boards and flight page.
   await m.getByRole('link', { name: 'Boards' }).click();
   await m.locator('.board tbody tr').first().waitFor();

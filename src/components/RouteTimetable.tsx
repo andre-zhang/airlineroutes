@@ -1,7 +1,7 @@
 import { Fragment } from 'react';
 import type { AirportDb } from '../lib/airports';
 import { aircraftLabel } from '../lib/aircraft';
-import { DAYS, mod, todayYmd } from '../lib/time';
+import { DAYS, dayShift, mod, todayYmd } from '../lib/time';
 import { airlineCode, arrivalLocal, convertMinutes, homeZone, routeLegs, type Leg } from '../lib/timetable';
 import { formatMonths } from '../lib/schedule';
 import type { Airline, Route, RunTime, Service, Supplement } from '../lib/types';
@@ -18,6 +18,12 @@ function patchRun(s: Service, i: number, patch: RunTime): Service {
   while (times.length < s.count) times.push(null);
   times[i] = { ...(times[i] || {}), ...patch };
   return { ...s, times };
+}
+
+/** With a ⁺¹ on the return, its weekdays are implied by the outbound's: only list them when they differ. */
+function sameWeekdays(outDays: number[], ret: number): number[] {
+  const shift = Math.floor(ret / 1440);
+  return outDays.map((d) => mod(d + shift, 7)).sort();
 }
 
 export function daysLabel(days: number[]): string {
@@ -37,10 +43,14 @@ export function RouteTimetable({ airline, db, route, onChange }: { airline: Airl
   const services: Service[] = [route.base, ...route.supplements];
   const showGroups = route.supplements.length > 0;
 
-  const timeCell = (leg: Leg, field: 'dep' | 'ret', si: number) => {
+  // Times on a return row count from the outbound's departure day, so a next-morning
+  // return reads 06:30⁺¹ and a red-eye lands ⁺¹ (or ⁺² after a night stop).
+  const timeCell = (leg: Leg, field: 'dep' | 'ret', si: number, shift: number) => {
     const disp = displayMinutes(leg.dep, tzOf(leg.from), mode, home.tz, date);
-    if (!onChange) return <Clock min={disp} />;
+    if (!onChange) return <Clock min={disp + shift} />;
+    const s = dayShift(disp + shift);
     return (
+      <>
       <TimeInput
         className={leg.set ? 'set' : ''}
         aria-label={`${code}${leg.num} departure`}
@@ -50,11 +60,13 @@ export function RouteTimetable({ airline, db, route, onChange }: { airline: Airl
           onChange((r) => editService(r, si, (s) => patchRun(s, leg.run, { [field]: local })));
         }}
       />
+      {s && <sup className="day-shift">{s}</sup>}
+      </>
     );
   };
 
-  const legRow = (leg: Leg, si: number, svc: Service, sameDaysAs?: number[]) => {
-    const arr = arrivalLocal(leg, db, date);
+  const legRow = (leg: Leg, si: number, svc: Service, sameDaysAs?: number[], shift = 0) => {
+    const arr = arrivalLocal(leg, db, date) + shift;
     const arrDisp = mode === 'home' ? convertMinutes(arr, tzOf(leg.to), home.tz, date) : arr;
     const href = `/${airline.slug}/flight/${leg.num}`;
     const sameDays = sameDaysAs && sameDaysAs.join() === leg.days.join();
@@ -68,7 +80,7 @@ export function RouteTimetable({ airline, db, route, onChange }: { airline: Airl
         <td className="rt">
           {leg.from} <span className="arrow">→</span> {leg.to}
         </td>
-        <td className="t">{timeCell(leg, leg.dir === 'out' ? 'dep' : 'ret', si)}</td>
+        <td className="t">{timeCell(leg, leg.dir === 'out' ? 'dep' : 'ret', si, shift)}</td>
         <td className="t">
           <Clock min={arrDisp} />
         </td>
@@ -133,10 +145,10 @@ export function RouteTimetable({ airline, db, route, onChange }: { airline: Airl
                   </tr>
                 </tbody>
               )}
-              {list.map(({ out, ret }) => (
+              {list.map(({ out, ret, plan }) => (
                 <tbody key={out.num} className="trip">
                   {legRow(out, si, svc)}
-                  {legRow(ret, si, svc, out.days)}
+                  {legRow(ret, si, svc, sameWeekdays(out.days, plan.ret), Math.floor(plan.ret / 1440) * 1440)}
                 </tbody>
               ))}
             </Fragment>

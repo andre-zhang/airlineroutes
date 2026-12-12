@@ -5,6 +5,7 @@ import type { Airline } from '../lib/types';
 import { RouteMap, type MapRoute } from '../components/RouteMap';
 import { useRowLimit } from '../components/useRowLimit';
 import { useMobile } from '../components/useMobile';
+import { linkHandler } from '../router';
 import { aircraftById, aircraftLabel } from '../lib/aircraft';
 import { convert, formatDistance, formatDuration, haul, HAUL_LABEL, type Haul, blockMinutes } from '../lib/geo';
 import { aircraftMix, MONTHS, routeStats, servicesFor, weeklyFlights, weeklySeats } from '../lib/schedule';
@@ -245,10 +246,35 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
                 const open = selectedId === route.id;
                 return (
                   <li key={route.id} id={`vr-${route.id}`} className={open ? 'open' : ''}>
-                    <button type="button" className="m-route" aria-expanded={open} onClick={() => setSelectedId(open ? null : route.id)}>
-                      <span className="mono strong">
-                        {route.from} ⇄ {route.to}
-                      </span>
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      className="m-route"
+                      aria-expanded={open}
+                      onClick={() => setSelectedId(open ? null : route.id)}
+                      onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+                        e.preventDefault();
+                        setSelectedId(open ? null : route.id);
+                      }}
+                    >
+                      {open ? (
+                        // Once open, the codes lead to this route's editor.
+                        <a
+                          className="mono strong m-edit-link"
+                          href={`/${airline.slug}?route=${route.id}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            linkHandler(`/${airline.slug}?route=${route.id}`)(e);
+                          }}
+                        >
+                          {route.from} ⇄ {route.to} <span className="m-edit-hint">Edit</span>
+                        </a>
+                      ) : (
+                        <span className="mono strong">
+                          {route.from} ⇄ {route.to}
+                        </span>
+                      )}
                       <span className="num">{services.reduce((n, s) => n + weeklyFlights(s), 0)}/wk</span>
                       <span className="muted">
                         {a?.city || a?.name} – {b?.city || b?.name}
@@ -257,7 +283,7 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
                       <span className="muted small">
                         {formatDistance(stats.km, airline.units)} · {formatDuration(blockMinutes(stats.km, aircraftById(mix[0]?.id)?.cruiseKmh))}
                       </span>
-                    </button>
+                    </div>
                     {open && timetable(route)}
                   </li>
                 );

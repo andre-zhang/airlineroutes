@@ -43,6 +43,7 @@ for (const st of steps) {
   if (st === 'flight') { await page.goto(`${BASE}/canjet/flight/1`); await page.locator('.flight-head').waitFor(); await page.waitForTimeout(800); }
   if (st === 'rotations') { await page.goto(`${BASE}/canjet/rotations`); await page.getByRole('button', { name: 'Update' }).click(); await page.locator('.gantt').waitFor(); }
   if (st === 'gantt') { await page.goto(`${BASE}/canjet/rotations`); await page.getByRole('button', { name: 'Update' }).click(); await page.locator('.gantt').scrollIntoViewIfNeeded(); await page.locator('.gantt-scroll').evaluate((e) => (e.scrollLeft = 250)); await page.locator('button.g-label').first().click(); }
+  if (st === 'ns') { await page.goto(`${BASE}/canjet/view`); await page.locator('.m-route', { hasText: 'YYZ ⇄ LHR' }).click(); await page.locator('.m-routes table.tt').waitFor(); await page.locator('.m-routes li.open').evaluate((e) => e.scrollIntoView()); await page.waitForTimeout(300); }
   if (st === 'fleet') { await page.goto(`${BASE}/canjet/fleet`); await page.waitForTimeout(500); }
   if (st === 'seasons') { await page.goto(`${BASE}/canjet/seasons`); await page.waitForTimeout(500); }
   if (st === 'details') { await page.goto(`${BASE}/canjet/details`); await page.waitForTimeout(500); }
