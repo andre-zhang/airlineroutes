@@ -1,18 +1,19 @@
 // Aircraft rotations: chain a week of flights onto individual aircraft.
 //
 // Greedy, per aircraft type: walk the week's flights in departure order and
-// give each one to an aircraft that is on the ground at that airport and has
-// finished its turnaround (preferring the aircraft that flew the other half of
-// the round trip, then the one that became free most recently). If none is
+// give each one to any aircraft of the type that is on the ground at that
+// airport and has finished its turnaround, whatever route it flew in on (on a
+// return leg preferring the aircraft that flew out, otherwise the one that
+// landed most recently). If none is
 // free, a new aircraft is added. The week is run twice, the second time
 // starting from where the aircraft ended the first week, so the schedule
 // repeats week to week. The number of aircraft used is the fleet estimate.
 
 import type { AirportDb } from './airports';
 import { aircraftById } from './aircraft';
-import { addDays, offsetOnDate, weekday, type YMD } from './time';
-import { hash, minTurn, operatesOn, rng, svcKey, timetable, type Leg } from './timetable';
-import type { Airline, Retime, RotationAircraft, RotationSnapshot } from './types';
+import { hash, minTurn, operatesOn, rng, routeLegs, svcKey, timetable, type Leg } from './timetable';
+import { addDays, mod, offsetOnDate, weekday, type YMD } from './time';
+import type { Airline, Retime, Route, RotationAircraft, RotationSnapshot } from './types';
 
 const WEEK = 7 * 1440;
 
@@ -37,46 +38,41 @@ export function rotationWeek(month: number, year = new Date().getFullYear()): YM
   return addDays(mid, -weekday(mid.y, mid.m, mid.d));
 }
 
-export function weekInstances(airline: Airline, db: AirportDb, monday: YMD): Inst[] {
-  const tt = timetable(airline, db);
-  const out: Inst[] = [];
-  for (const leg of tt.legs) {
-    const tz = db.byCode.get(leg.from)!.tz;
-    for (let d = 0; d < 7; d++) {
-      const date = addDays(monday, d);
-      if (!operatesOn(leg, date, airline.seasons)) continue;
-      const dep = d * 1440 + leg.dep - offsetOnDate(tz, date.y, date.m, date.d);
-      out.push({ id: `${leg.num}@${d}`, leg, day: d, dep, arr: dep + leg.block });
-    }
+/** The week's departures of one leg, in UTC minutes from Monday 00:00 UTC. */
+function legInstances(leg: Leg, airline: Airline, db: AirportDb, monday: YMD, out: Inst[] = []): Inst[] {
+  const tz = db.byCode.get(leg.from)!.tz;
+  for (let d = 0; d < 7; d++) {
+    const date = addDays(monday, d);
+    if (!operatesOn(leg, date, airline.seasons)) continue;
+    const dep = d * 1440 + leg.dep - offsetOnDate(tz, date.y, date.m, date.d);
+    out.push({ id: `${leg.num}@${d}`, leg, day: d, dep, arr: dep + leg.block });
   }
+  return out;
+}
+
+export function weekInstances(airline: Airline, db: AirportDb, monday: YMD): Inst[] {
+  const out: Inst[] = [];
+  for (const leg of timetable(airline, db).legs) legInstances(leg, airline, db, monday, out);
   return out.sort((a, b) => a.dep - b.dep || a.leg.num - b.leg.num);
 }
 
-/** A fresh aircraft had to be brought in for `inst`; `soon` lists aircraft at that airport that free up shortly after. */
-interface Activation {
-  inst: Inst;
-  soon: { ready: number; last: Inst }[];
-}
-
-function assign(insts: Inst[], planes: Plane[], acts?: Activation[]): Plane[] {
+function assign(insts: Inst[], planes: Plane[]): Plane[] {
   for (const inst of insts) {
+    // Any aircraft of the type on the ground here and turned around can take the flight, whatever
+    // route it came in on. On the way home prefer the one that flew out (tidy round trips); otherwise
+    // take the one that landed most recently (tightest connection).
+    const home = inst.leg.dir === 'ret';
     let best: Plane | null = null;
     for (const p of planes) {
       if (p.at !== inst.leg.from || p.ready > inst.dep) continue;
       if (!best) best = p;
-      else if ((p.lastNum === inst.leg.pairNum) !== (best.lastNum === inst.leg.pairNum)) {
+      else if (home && (p.lastNum === inst.leg.pairNum) !== (best.lastNum === inst.leg.pairNum)) {
         if (p.lastNum === inst.leg.pairNum) best = p;
       } else if (p.ready > best.ready) best = p;
     }
     if (!best) {
       best = { at: inst.leg.from, ready: -Infinity, lastNum: -1, legs: [] };
       planes.push(best);
-    }
-    if (acts && !best.legs.length) {
-      const soon = planes
-        .filter((p) => p !== best && p.legs.length && p.at === inst.leg.from && p.ready > inst.dep && p.ready - inst.dep <= MAX_SHIFT)
-        .map((p) => ({ ready: p.ready, last: p.legs[p.legs.length - 1] }));
-      if (soon.length) acts.push({ inst, soon });
     }
     best.legs.push(inst);
     best.at = inst.leg.to;
@@ -87,125 +83,168 @@ function assign(insts: Inst[], planes: Plane[], acts?: Activation[]): Plane[] {
 }
 
 /** Rotate one aircraft type over a week, repeating so the week wraps around. */
-function rotateType(list: Inst[], acts?: Activation[]): Plane[] {
+function rotateType(list: Inst[]): Plane[] {
   const first = assign(list, []);
   const start = first.map((p) => ({ at: p.at, ready: p.ready - WEEK, lastNum: p.lastNum, legs: [] as Inst[] }));
-  return assign(list, start, acts).filter((p) => p.legs.length);
+  return assign(list, start).filter((p) => p.legs.length);
 }
 
-function typeInstances(airline: Airline, db: AirportDb, monday: YMD, type: string): Inst[] {
-  return weekInstances(airline, db, monday).filter((i) => i.leg.aircraft === type);
+
+// ---- fleet count ---------------------------------------------------------
+//
+// With times fixed and no empty positioning flights, the fewest aircraft a type
+// needs is exact and cheap to count: at each airport, walk the week adding one
+// for every departure and taking one away whenever an arriving aircraft has
+// finished its turnaround; the highest the count climbs is how many aircraft
+// must be sitting there at the start of the week. Add the aircraft that are in
+// the air (or turning) as the week starts. Aircraft are pooled across routes,
+// so a jet back from London can go straight out to Miami.
+
+const ready = (i: Inst) => i.arr + minTurn(i.leg.aircraft, i.leg.block);
+const crossings = (i: Inst) => Math.floor(ready(i) / WEEK) - Math.floor(i.dep / WEEK);
+
+class FleetCounter {
+  private diff = new Map<string, Int32Array>();
+  private score = new Map<string, { n: number; peak: number }>();
+  airborne = 0;
+  fleet = 0;
+  /** Minutes spent at the peak, summed over airports: the tie-breaker that steers the search. */
+  peakMinutes = 0;
+  private arr(code: string) {
+    let d = this.diff.get(code);
+    if (!d) this.diff.set(code, (d = new Int32Array(WEEK)));
+    return d;
+  }
+  edit(i: Inst, sign: 1 | -1) {
+    this.arr(i.leg.from)[mod(i.dep, WEEK)] += sign;
+    this.arr(i.leg.to)[mod(ready(i), WEEK)] -= sign;
+    this.airborne += sign * crossings(i);
+  }
+  /** Recount the given airports (all when omitted). */
+  recount(codes: Iterable<string> = this.diff.keys()) {
+    for (const code of codes) {
+      const d = this.diff.get(code);
+      if (!d) continue;
+      let run = 0;
+      let max = 0;
+      let at = 0;
+      for (let t = 0; t < WEEK; t++) {
+        run += d[t];
+        if (run > max) {
+          max = run;
+          at = 1;
+        } else if (run === max) at++;
+      }
+      const old = this.score.get(code);
+      if (old) {
+        this.fleet -= old.n;
+        this.peakMinutes -= old.peak;
+      }
+      const peak = max > 0 ? at : 0;
+      this.score.set(code, { n: max, peak });
+      this.fleet += max;
+      this.peakMinutes += peak;
+    }
+    return this.fleet + this.airborne;
+  }
+  get total() {
+    return this.fleet + this.airborne;
+  }
+}
+
+/** The fewest aircraft that can fly these flights (one type). */
+export function minFleet(insts: Inst[]): number {
+  const c = new FleetCounter();
+  for (const i of insts) c.edit(i, 1);
+  return c.recount();
 }
 
 // ---- schedule optimiser --------------------------------------------------
 //
-// Departure times are first generated per route without looking at aircraft.
-// To fly the aircraft harder, look at each place where an extra aircraft had
-// to be brought in, and try nudging generated times (up to MAX_SHIFT) so an
-// aircraft already on the ground can take the flight instead: either delay
-// that departure until the aircraft is ready, or bring the aircraft's previous
-// flight forward. Keep a change only if the type then needs fewer aircraft.
-// Manually edited times are never moved.
+// Departure times are first generated per route without looking at aircraft,
+// so busy hours (the evening transatlantic bank, say) set the fleet size while
+// jets sit idle the rest of the day. Local search: move individual flights by
+// up to MAX_SHIFT minutes, keeping a move when the type needs no more aircraft
+// and spends less time at its peak. Flights stay at sensible local hours and
+// manually set times are never moved.
 
 const MAX_SHIFT = 150;
-const flexWindow = (leg: Leg) => (leg.block < 240 ? 150 : 120);
+const SHIFT_COST = 0.5; // peak-minutes per minute moved
+const STEPS = [5, 10, 15, 20, 30, 45, 60, 90, 120, 150];
 
-function shiftRun(retime: Retime, leg: Leg, delta: number): Retime | null {
-  const field = leg.dir === 'out' ? 'dep' : 'ret';
-  if (leg.set) return null;
-  const key = `${svcKey(leg.route, leg.svc)}|${leg.run}`;
-  const cur = retime[leg.route.id]?.[key]?.[field] || 0;
-  const next = Math.round((cur + delta) / 5) * 5;
-  if (next === cur || Math.abs(next) > MAX_SHIFT) return null;
-  return { ...retime, [leg.route.id]: { ...retime[leg.route.id], [key]: { ...retime[leg.route.id]?.[key], [field]: next } } };
-}
-
-const legKey = (leg: Leg) => `${leg.route.id}|${svcKey(leg.route, leg.svc)}|${leg.run}|${leg.dir}`;
-
-/** Like assign, but a flight may wait for an aircraft that frees up soon. Returns the waits needed. */
-function flexDelays(list: Inst[]): Map<string, { leg: Leg; delay: number }> {
-  const out = new Map<string, { leg: Leg; delay: number }>();
-  const pass = (planes: Plane[]) => {
-    for (const inst of list) {
-      let best: Plane | null = null;
-      for (const p of planes) {
-        if (p.at !== inst.leg.from || p.ready > inst.dep) continue;
-        if (!best || p.ready > best.ready) best = p;
-      }
-      let delay = 0;
-      if (!best && !inst.leg.set) {
-        for (const p of planes) {
-          if (p.at !== inst.leg.from || p.ready - inst.dep > flexWindow(inst.leg)) continue;
-          if (!best || p.ready < best.ready) best = p;
-        }
-        if (best) delay = Math.ceil((best.ready - inst.dep) / 5) * 5;
-      }
-      if (!best) {
-        best = { at: inst.leg.from, ready: -Infinity, lastNum: -1, legs: [] };
-        planes.push(best);
-      }
-      if (delay) {
-        const k = legKey(inst.leg);
-        out.set(k, { leg: inst.leg, delay: Math.max(delay, out.get(k)?.delay || 0) });
-      }
-      best.legs.push(inst);
-      best.at = inst.leg.to;
-      best.ready = inst.arr + delay + minTurn(inst.leg.aircraft, inst.leg.block);
-    }
-    return planes;
-  };
-  out.clear();
-  const first = pass([]);
-  out.clear();
-  pass(first.map((p) => ({ ...p, ready: p.ready - WEEK, legs: [] })));
-  return out;
+interface Unit {
+  route: Route;
+  svc: number;
+  run: number;
+  key: string;
+  set: { dep: boolean; ret: boolean };
+  insts: Inst[];
 }
 
 export function optimiseRetime(airline: Airline, db: AirportDb, month: number, budgetMs = 6000): Retime {
-  const monday = rotationWeek(month);
   const t0 = Date.now();
+  const monday = rotationWeek(month);
   let retime: Retime = {};
-  const types = [...new Set(timetable({ ...airline, retime }, db).legs.map((l) => l.aircraft).filter(Boolean))];
-  for (const type of types) {
-    const evalType = (r: Retime) => {
-      const acts: Activation[] = [];
-      const n = rotateType(typeInstances({ ...airline, retime: r }, db, monday, type), acts).length;
-      return { n, acts };
-    };
-    let cur = evalType(retime);
-    // 1. Let flights wait for aircraft that are about to free up, a few rounds.
-    let trial = retime;
-    for (let round = 0; round < 6 && Date.now() - t0 < budgetMs; round++) {
-      const delays = flexDelays(typeInstances({ ...airline, retime: trial }, db, monday, type));
-      if (!delays.size) break;
-      for (const { leg, delay } of delays.values()) trial = shiftRun(trial, leg, delay) || trial;
-      const res = evalType(trial);
-      if (res.n < cur.n) {
-        retime = trial;
-        cur = res;
-      }
+  const tt = timetable({ ...airline, retime }, db);
+  const byType = new Map<string, Unit[]>();
+  let all = 0;
+  for (const runs of tt.byRoute.values()) {
+    for (const { plan, out, ret } of runs) {
+      if (!plan.aircraft) continue;
+      const insts = legInstances(ret, airline, db, monday, legInstances(out, airline, db, monday));
+      if (!insts.length) continue;
+      const list = byType.get(plan.aircraft) || [];
+      list.push({ route: out.route, svc: plan.svc, run: plan.run, key: `${svcKey(out.route, plan.svc)}|${plan.run}`, set: { dep: plan.set.dep, ret: plan.set.ret }, insts });
+      byType.set(plan.aircraft, list);
+      all += insts.length;
     }
-    // 2. Then try single nudges where an extra aircraft is still brought in.
-    for (let round = 0; round < 60 && Date.now() - t0 < budgetMs; round++) {
-      let better: { r: Retime; res: ReturnType<typeof evalType> } | null = null;
-      for (const act of cur.acts.slice(0, 40)) {
-        for (const s of act.soon) {
-          const delta = Math.ceil((s.ready - act.inst.dep) / 5) * 5;
-          for (const r of [shiftRun(retime, act.inst.leg, delta), shiftRun(retime, s.last.leg, -delta)]) {
-            if (!r) continue;
-            const res = evalType(r);
-            if (res.n < cur.n) {
-              better = { r, res };
-              break;
-            }
-          }
-          if (better || Date.now() - t0 > budgetMs) break;
-        }
-        if (better || Date.now() - t0 > budgetMs) break;
+  }
+
+  let share = 0;
+  for (const [type, units] of byType) {
+    // Time is shared out by how many flights each type flies.
+    share += units.reduce((n, u) => n + u.insts.length, 0) / all;
+    const deadline = t0 + budgetMs * share;
+    if (units.every((u) => u.set.dep && u.set.ret)) continue;
+    const r = rng(hash(`opt|${type}|${month}`));
+    const c = new FleetCounter();
+    for (const u of units) for (const i of u.insts) c.edit(i, 1);
+    c.recount();
+    // Stop early once a long run of tries finds nothing better.
+    let stale = 0;
+    const patience = 2000 + 25 * units.length;
+    for (let iter = 0; stale < patience; iter++, stale++) {
+      if ((iter & 15) === 0 && Date.now() > deadline) break;
+      const u = units[Math.floor(r() * units.length)];
+      let field: 'dep' | 'ret' = r() < 0.5 ? 'dep' : 'ret';
+      if (u.set[field]) field = field === 'dep' ? 'ret' : 'dep';
+      if (u.set[field]) continue;
+      const rid = u.route.id;
+      const cur = retime[rid]?.[u.key]?.[field] || 0;
+      const step = STEPS[Math.floor(r() * STEPS.length)] * (r() < 0.5 ? -1 : 1);
+      const next = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, cur + step));
+      if (next === cur) continue;
+      const adj = { ...retime[rid], [u.key]: { ...retime[rid]?.[u.key], [field]: next } };
+      const run = routeLegs({ ...airline, retime: { [rid]: adj } }, db, u.route).find((x) => x.plan.svc === u.svc && x.plan.run === u.run);
+      if (!run) continue;
+      const insts = legInstances(run.ret, airline, db, monday, legInstances(run.out, airline, db, monday));
+      if (insts.length === u.insts.length && insts.every((x, k) => x.dep === u.insts[k].dep && x.arr === u.insts[k].arr)) continue;
+      const before = { n: c.total, peak: c.peakMinutes };
+      const codes = [u.route.from, u.route.to];
+      for (const i of u.insts) c.edit(i, -1);
+      for (const i of insts) c.edit(i, 1);
+      const n = c.recount(codes);
+      // Moving a flight costs a little, so times only drift from their natural slot when it helps.
+      const pull = SHIFT_COST * (Math.abs(next) - Math.abs(cur));
+      if (n < before.n || (n === before.n && c.peakMinutes + pull <= before.peak)) {
+        if (n < before.n || c.peakMinutes + pull < before.peak) stale = 0;
+        retime = { ...retime, [rid]: adj };
+        u.insts = insts;
+      } else {
+        for (const i of insts) c.edit(i, -1);
+        for (const i of u.insts) c.edit(i, 1);
+        c.recount(codes);
       }
-      if (!better) break;
-      retime = better.r;
-      cur = better.res;
     }
   }
   return retime;

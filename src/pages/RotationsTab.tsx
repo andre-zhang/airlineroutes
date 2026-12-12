@@ -40,12 +40,14 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
     const insts = new Map(weekInstances(airline, db, monday).map((i) => [i.id, i]));
     const mid = addDays(monday, 3);
     const off = offsetOnDate(home.tz, mid.y, mid.m, mid.d);
-    const types = new Map<string, { n: number; block: number; flights: number }>();
+    const types = new Map<string, { n: number; block: number; flights: number; routes: number }>();
     for (const a of snap.aircraft) {
-      const t = types.get(a.type) || { n: 0, block: 0, flights: 0 };
+      const t = types.get(a.type) || { n: 0, block: 0, flights: 0, routes: 0 };
       t.n++;
       t.block += a.blockMinutes;
       t.flights += a.legs.length;
+      // Jets are pooled: count the different routes each one flies in the week.
+      t.routes += new Set(a.legs.map((id) => insts.get(id)?.leg.route.id)).size;
       types.set(a.type, t);
     }
     return { insts, off, types, monday };
@@ -88,6 +90,7 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
                 <th className="num">With spares</th>
                 <th className="num">Block h/day each</th>
                 <th className="num">Flights/wk</th>
+                <th className="num" title="Average number of different routes each aircraft flies in a week">Routes/jet</th>
               </tr>
             </thead>
             <tbody>
@@ -98,6 +101,7 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
                   <td className="num">{t.n + spares(t.n)}</td>
                   <td className="num">{(t.block / t.n / 7 / 60).toFixed(1)}</td>
                   <td className="num">{t.flights}</td>
+                  <td className="num">{(t.routes / t.n).toFixed(1)}</td>
                 </tr>
               ))}
               <tr className="total">
@@ -106,6 +110,7 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
                 <td className="num">{[...view.types.values()].reduce((n, t) => n + t.n + spares(t.n), 0)}</td>
                 <td className="num">{total ? (allBlock / total / 7 / 60).toFixed(1) : ''}</td>
                 <td className="num">{[...view.types.values()].reduce((n, t) => n + t.flights, 0)}</td>
+                <td className="num">{total ? ([...view.types.values()].reduce((n, t) => n + t.routes, 0) / total).toFixed(1) : ''}</td>
               </tr>
             </tbody>
           </table></div>

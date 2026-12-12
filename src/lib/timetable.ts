@@ -284,19 +284,35 @@ export function svcKey(route: Route, si: number): string {
   return si === 0 ? 'base' : route.supplements[si - 1].id;
 }
 
+// Generated slots don't depend on optimiser shifts, so the optimiser can replan a route cheaply.
+const slotCache = new WeakMap<Route, number[][]>();
+function routeSlots(route: Route, ctx: NonNullable<ReturnType<typeof routeCtx>>): number[][] {
+  const hit = slotCache.get(route);
+  if (hit) return hit;
+  const taken: number[] = [];
+  const pk = pairKey(route.from, route.to);
+  const res = [route.base, ...route.supplements].map((svc, si) => {
+    const key = si === 0 ? 'base' : route.supplements[si - 1].id;
+    const nSlots = svc.per === 'day' ? svc.count : Math.ceil(svc.count / 7);
+    const slots = pickSlots(ctx, nSlots, directionalBlock(ctx.km, primaryAircraft(svc), ctx.brgOut), `${pk}|${route.from}|${key}|${svc.per}`, taken);
+    taken.push(...slots);
+    return slots;
+  });
+  slotCache.set(route, res);
+  return res;
+}
+
 function planRouteUncached(route: Route, db: AirportDb, adjust?: Retime[string]): PlannedRun[] {
   const ctx = routeCtx(route, db);
   if (!ctx) return [];
   const out: PlannedRun[] = [];
-  const taken: number[] = [];
   const services: Service[] = [route.base, ...route.supplements];
   const pk = pairKey(route.from, route.to);
+  const allSlots = routeSlots(route, ctx);
   services.forEach((svc, si) => {
     const key = si === 0 ? 'base' : route.supplements[si - 1].id;
     const seed = `${pk}|${route.from}|${key}|${svc.per}`;
-    const nSlots = svc.per === 'day' ? svc.count : Math.ceil(svc.count / 7);
-    const slots = pickSlots(ctx, nSlots, directionalBlock(ctx.km, primaryAircraft(svc), ctx.brgOut), seed, taken);
-    taken.push(...slots);
+    const slots = allSlots[si];
     for (let i = 0; i < svc.count; i++) {
       const ov: RunTime = svc.times?.[i] || {};
       const aircraft = svc.runs[i] || '';

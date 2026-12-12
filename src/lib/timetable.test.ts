@@ -201,3 +201,26 @@ describe('schedule optimiser', () => {
     expect(util).toBeGreaterThan(10);
   });
 });
+
+describe('fleet count', () => {
+  it('matches the rotations built and pools jets across routes', async () => {
+    const { minFleet, weekInstances, rotationWeek } = await import('./rotations');
+    const S = (count: number, ac: string) => svc(count, 'day', ac);
+    const al = airline([
+      route('YYZ', 'LHR', S(2, 'b787-9')), route('YYZ', 'MIA', S(3, 'b787-9')), route('YYZ', 'YVR', S(2, 'b787-9')),
+      route('YYZ', 'YUL', S(6, 'a220-300')), route('YYZ', 'YOW', S(5, 'a220-300')), route('YYZ', 'LGA', S(4, 'a220-300')),
+    ]);
+    for (const month of [1, 7]) {
+      const insts = weekInstances(al, db, rotationWeek(month));
+      const snap = buildRotations(al, db, month);
+      for (const type of ['b787-9', 'a220-300']) {
+        expect(snap.aircraft.filter((a) => a.type === type).length).toBe(minFleet(insts.filter((i) => i.leg.aircraft === type)));
+      }
+      // At the hub a jet takes whatever flight is next, so most fly more than one route.
+      const tt = timetable(al, db);
+      const multi = snap.aircraft.filter((a) => new Set(a.legs.map((id) => tt.byNum.get(Number(id.split('@')[0]))!.route.id)).size > 1);
+      expect(multi.length).toBeGreaterThan(snap.aircraft.length / 2);
+    }
+  });
+});
+
