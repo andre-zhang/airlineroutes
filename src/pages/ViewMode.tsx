@@ -4,6 +4,7 @@ import type { AirportDb } from '../lib/airports';
 import type { Airline } from '../lib/types';
 import { RouteMap, type MapRoute } from '../components/RouteMap';
 import { useRowLimit } from '../components/useRowLimit';
+import { useMobile } from '../components/useMobile';
 import { aircraftById, aircraftLabel } from '../lib/aircraft';
 import { convert, formatDistance, formatDuration, haul, HAUL_LABEL, type Haul, blockMinutes } from '../lib/geo';
 import { aircraftMix, MONTHS, routeStats, servicesFor, weeklyFlights, weeklySeats } from '../lib/schedule';
@@ -26,6 +27,8 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
   const [f, setF] = useState<Filters>(EMPTY);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
+  const mobile = useMobile();
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setF((x) => ({ ...x, [k]: v }));
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
@@ -95,9 +98,35 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
   const active = JSON.stringify(f) !== JSON.stringify(EMPTY);
   const fitKey = `${f.origins.join()}|${f.dests.join()}|${f.aircraft.join()}|${f.hauls.join()}|${f.minDist}|${f.maxDist}`;
 
+  const nFilters = f.origins.length + f.dests.length + f.aircraft.length + f.hauls.length + (f.month ? 1 : 0) + (f.minDist || f.maxDist ? 1 : 0);
+  const timetable = (route: Airline['routes'][number]) => (
+    <Suspense fallback={null}>
+      <RouteTimetable airline={airline} db={db} route={route} />
+    </Suspense>
+  );
+
   return (
     <div className="view-mode">
-      <aside className="filters">
+      {mobile && (
+        <div className="m-toolbar">
+          <button type="button" className={nFilters ? 'primary' : ''} onClick={() => setFiltersOpen(true)}>
+            Filters{nFilters ? ` · ${nFilters}` : ''}
+          </button>
+          <span className="muted">
+            {shown.length} routes · {summary.flights.toLocaleString()} flights/wk
+          </span>
+        </div>
+      )}
+      {mobile && filtersOpen && <div className="m-scrim" onClick={() => setFiltersOpen(false)} />}
+      <aside className={`filters${mobile ? ' sheet' : ''}`} hidden={mobile && !filtersOpen} aria-label="Filters">
+        {mobile && (
+          <div className="sheet-head">
+            <b>Filters</b>
+            <button type="button" className="primary" onClick={() => setFiltersOpen(false)}>
+              Done
+            </button>
+          </div>
+        )}
         <label>
           Period
           <select value={f.month} onChange={(e) => set('month', Number(e.target.value))} aria-label="Period">
@@ -207,6 +236,38 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
           )}
           {shown.length === 0 ? (
             <p className="muted empty">{airline.routes.length ? 'No routes match.' : 'No routes yet.'}</p>
+          ) : mobile ? (
+            <ul className="m-routes">
+              {listRows.slice(0, rowLimit.shown).map(({ route, stats, services }) => {
+                const mix = aircraftMix({ count: 0, per: 'day', runs: services.flatMap((s) => s.runs) });
+                const a = db.byCode.get(route.from);
+                const b = db.byCode.get(route.to);
+                const open = selectedId === route.id;
+                return (
+                  <li key={route.id} id={`vr-${route.id}`} className={open ? 'open' : ''}>
+                    <button type="button" className="m-route" aria-expanded={open} onClick={() => setSelectedId(open ? null : route.id)}>
+                      <span className="mono strong">
+                        {route.from} ⇄ {route.to}
+                      </span>
+                      <span className="num">{services.reduce((n, s) => n + weeklyFlights(s), 0)}/wk</span>
+                      <span className="muted">
+                        {a?.city || a?.name} – {b?.city || b?.name}
+                      </span>
+                      <span className="muted num">{mix.map((m) => aircraftLabel(m.id)).join(', ') || '—'}</span>
+                      <span className="muted small">
+                        {formatDistance(stats.km, airline.units)} · {formatDuration(blockMinutes(stats.km, aircraftById(mix[0]?.id)?.cruiseKmh))}
+                      </span>
+                    </button>
+                    {open && timetable(route)}
+                  </li>
+                );
+              })}
+              {rowLimit.more && (
+                <li ref={rowLimit.sentinel} className="more-rows muted">
+                  {rowLimit.shown} of {listRows.length}
+                </li>
+              )}
+            </ul>
           ) : (
             <table className="routes">
               <thead>
@@ -247,9 +308,7 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
                       {selectedId === route.id && (
                         <tr className="tt-row">
                           <td colSpan={7}>
-                            <Suspense fallback={null}>
-                              <RouteTimetable airline={airline} db={db} route={route} />
-                            </Suspense>
+                            {timetable(route)}
                           </td>
                         </tr>
                       )}

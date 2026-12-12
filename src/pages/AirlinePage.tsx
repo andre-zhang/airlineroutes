@@ -5,6 +5,7 @@ import type { Airline } from '../lib/types';
 import { dedupeRoutes } from '../lib/schedule';
 import { linkHandler, navigate } from '../router';
 import { RoutesTab } from './RoutesTab';
+import { isMobile, useMobile } from '../components/useMobile';
 
 // Only the Routes tab is in the main bundle; everything else loads when opened.
 const FleetTab = lazy(() => import('./FleetTab').then((m) => ({ default: m.FleetTab })));
@@ -21,6 +22,9 @@ export type Update = (fn: (a: Airline) => Airline, opts?: { record?: boolean }) 
 
 type SaveState = 'saved' | 'pending' | 'saving' | 'error';
 
+// Phones open an airline on the map, not the editor (only on the first page load).
+let firstLoad = true;
+
 export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: string }) {
   const [airline, setAirline] = useState<Airline | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -35,6 +39,15 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
   const latest = useRef<Airline | null>(null);
   const dirty = useRef(false);
   const inFlight = useRef<Promise<unknown> | null>(null);
+  const mobile = useMobile();
+  const [menu, setMenu] = useState(false);
+
+  useEffect(() => {
+    const first = firstLoad;
+    firstLoad = false;
+    if (first && tab === 'routes' && !location.search && isMobile()) navigate(`/${slug}/view`, true);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setMenu(false), [tab]);
 
   useEffect(() => {
     api.get(slug).then(
@@ -199,8 +212,62 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
     );
   };
 
+  const saveState = (
+    <span className={`save-state ${save}`} title={saveError}>
+      {save === 'saved' ? 'Saved' : save === 'error' ? 'Not saved' : 'Saving…'}
+    </span>
+  );
+  const editTabs: [Tab, string][] = [['routes', 'Routes'], ['fleet', 'Fleet'], ['seasons', 'Seasons'], ['details', 'Details']];
+
   return (
     <div className="airline" style={{ '--brand': airline.color } as React.CSSProperties}>
+      {mobile ? (
+        <header className="topbar mobile">
+          <div className="m-row">
+            <a className="home-link" href="/" onClick={linkHandler('/')} aria-label="All airlines">
+              ←
+            </a>
+            <span className="airline-name">
+              <span className="swatch" style={{ background: airline.color }} />
+              {airline.name}
+              {airline.iata && <span className="muted"> {airline.iata}</span>}
+            </span>
+            <span className="spacer" />
+            {saveState}
+          </div>
+          <nav className="m-tabs">
+            {tabLink('view', 'Map')}
+            {tabLink('board', 'Boards')}
+            {tabLink('rotations', 'Rotations')}
+            <button
+              type="button"
+              className={`m-edit${editTabs.some(([t]) => t === tab) ? ' active' : ''}`}
+              aria-expanded={menu}
+              onClick={() => setMenu((m) => !m)}
+            >
+              Edit ▾
+            </button>
+          </nav>
+          {menu && (
+            <>
+              <div className="m-scrim" onClick={() => setMenu(false)} />
+              <div className="m-menu" role="menu">
+                {editTabs.map(([t, label]) => (
+                  <span key={t} role="none" onClick={() => setMenu(false)}>{tabLink(t, label)}</span>
+                ))}
+                <div className="m-undo">
+                  <button onClick={undo} disabled={!past.current.length}>
+                    Undo
+                  </button>
+                  <button onClick={redo} disabled={!future.current.length}>
+                    Redo
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </header>
+      ) : (
       <header className="topbar">
         <a className="home-link" href="/" onClick={linkHandler('/')} title="All airlines">
           ←
@@ -227,10 +294,9 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
         <button className="ghost" onClick={redo} disabled={!future.current.length} title="Redo (Ctrl+Shift+Z)">
           Redo
         </button>
-        <span className={`save-state ${save}`} title={saveError}>
-          {save === 'saved' ? 'Saved' : save === 'error' ? 'Not saved' : 'Saving…'}
-        </span>
+        {saveState}
       </header>
+      )}
       <Suspense fallback={<div className="page muted">Loading…</div>}>
       {tab === 'routes' && <RoutesTab airline={airline} db={db} update={update} />}
       {tab === 'fleet' && <FleetTab airline={airline} update={update} />}

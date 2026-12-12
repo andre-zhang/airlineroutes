@@ -1249,3 +1249,365 @@ h2.with-tools .seg button {
   margin: 10px 0 4px;
 }
 .page.rotations { max-width: none; }
+
+/* ---- Phones ------------------------------------------------------------ */
+[hidden] {
+  display: none !important;
+}
+.scroll-x {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+@media (max-width: 760px) {
+  :root {
+    font-size: 15px;
+  }
+  /* 16px inputs stop iOS zooming in on focus. */
+  input:not([type='checkbox']):not([type='color']),
+  select,
+  textarea {
+    font-size: 16px;
+    height: 38px;
+  }
+  button {
+    height: 38px;
+  }
+  label > input,
+  label > select {
+    font-size: 16px;
+  }
+  .m-hide {
+    display: none;
+  }
+  h1 {
+    font-size: 20px;
+  }
+
+  /* Home */
+  .home {
+    margin: 24px auto;
+    padding: 0 16px;
+  }
+  .home .create .row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .home .create input {
+    width: 100%;
+  }
+
+  /* Header: name row + view tabs, editing behind "Edit" */
+  .topbar.mobile {
+    display: block;
+    height: auto;
+    padding: 0;
+  }
+  .m-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 44px;
+    padding: 0 14px;
+  }
+  .m-row .airline-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .m-tabs {
+    display: flex;
+    border-top: 1px solid var(--rule);
+  }
+  .m-tabs > a,
+  .m-tabs > button {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 42px;
+    border: none;
+    background: none;
+    text-decoration: none;
+    color: var(--muted);
+    padding: 0;
+  }
+  .m-tabs > .active {
+    background: var(--text);
+    color: #fff;
+  }
+  .m-tabs > button.active:hover:not(:disabled) {
+    background: var(--text);
+  }
+  .m-scrim {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.3);
+    z-index: 30;
+  }
+  .m-menu {
+    position: absolute;
+    right: 0;
+    top: 100%;
+    width: 220px;
+    background: #fff;
+    border: 1px solid var(--rule-strong);
+    z-index: 31;
+    display: flex;
+    flex-direction: column;
+  }
+  .m-menu a {
+    display: block;
+    padding: 13px 16px;
+    text-decoration: none;
+    border-bottom: 1px solid var(--rule);
+  }
+  .m-menu a.active {
+    background: var(--text);
+    color: #fff;
+  }
+  .m-undo {
+    display: flex;
+    gap: 8px;
+    padding: 10px 16px;
+  }
+  .m-undo button {
+    flex: 1;
+  }
+
+  /* Bottom/full sheets */
+  .sheet {
+    position: fixed !important;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: 88px !important;
+    height: auto !important;
+    max-height: none !important;
+    z-index: 40;
+    background: #fff;
+    border: none !important;
+    border-top: 1px solid var(--rule-strong) !important;
+    overflow-y: auto;
+    box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.18);
+    padding: 14px 16px calc(32px + env(safe-area-inset-bottom)) !important;
+  }
+  .sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 16px;
+    margin-bottom: 4px;
+  }
+  .fab {
+    position: fixed;
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    height: 46px;
+    padding: 0 20px;
+    z-index: 25;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  }
+
+  /* Network view */
+  .view-mode {
+    display: block;
+  }
+  .m-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--rule);
+    font-size: 13px;
+  }
+  .map-view {
+    height: 52vh;
+    min-height: 280px;
+  }
+  .view-list {
+    padding: 0 0 40px;
+  }
+  .view-list .focus-line {
+    padding: 8px 14px 0;
+  }
+  .m-routes {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .m-routes > li {
+    border-bottom: 1px solid var(--rule);
+  }
+  .m-routes > li.open {
+    background: var(--bg-alt);
+  }
+  .m-route {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2px 12px;
+    width: 100%;
+    height: auto;
+    padding: 11px 14px;
+    border: none;
+    background: none;
+    text-align: left;
+    white-space: normal;
+  }
+  .m-route:hover:not(:disabled) {
+    background: none;
+  }
+  .m-route .num {
+    text-align: right;
+  }
+  .m-route .small {
+    font-size: 12px;
+  }
+  .m-routes .timetable {
+    padding: 0 8px 12px;
+    margin: 0;
+  }
+  .m-routes .more-rows {
+    padding: 12px 14px;
+  }
+
+  /* Timetable: keep it narrow */
+  table.tt th,
+  table.tt td {
+    padding-left: 5px;
+    padding-right: 5px;
+  }
+
+  /* Routes editor page */
+  .routes-page {
+    display: block;
+  }
+  .map-edit {
+    height: 38vh;
+    min-height: 240px;
+  }
+  .table-head {
+    flex-wrap: wrap;
+    padding: 10px 14px;
+  }
+  .table-head .filter {
+    width: 100%;
+  }
+  .routes-page .panel {
+    padding-bottom: 80px;
+  }
+  .routes-page table.routes td,
+  .routes-page table.routes th {
+    padding: 9px 6px;
+  }
+  .editor-panel.sheet .re-endpoints .ac-list {
+    min-width: 0;
+  }
+
+  /* Generic pages */
+  .page {
+    padding: 14px;
+  }
+  .filters-row {
+    flex-wrap: wrap;
+  }
+  .filters-row input {
+    width: 100%;
+  }
+  .scroll-x > table {
+    min-width: 520px;
+  }
+  .scroll-x > table.fleet-needed {
+    min-width: 0;
+  }
+  .form-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* Boards */
+  .board-controls {
+    gap: 8px;
+  }
+  .board-controls > select,
+  .board-controls > input {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+  .board-page {
+    padding: 10px 0;
+  }
+  .board-page .board-controls {
+    padding: 0 10px;
+  }
+  .board-title {
+    font-size: 14px;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  .board table td,
+  .board table th {
+    padding: 8px 6px;
+  }
+
+  /* Flight page */
+  .flight-head {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding: 12px 14px;
+    font-size: 14px;
+  }
+  .flight-body {
+    display: block;
+  }
+  .flight-info {
+    border-right: none;
+    padding: 14px;
+  }
+  .legs .big {
+    font-size: 26px;
+  }
+  .map-flight {
+    height: 46vh;
+    border-top: 1px solid var(--rule-strong);
+  }
+
+  /* Rotations */
+  h2.with-tools {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .gantt-scroll {
+    margin: 0 -14px;
+    padding: 0 14px;
+  }
+  /* Rotations scroll sideways; tail names stay pinned on the left. */
+  .gantt {
+    min-width: 780px;
+  }
+  .gantt:not(.day) {
+    min-width: 1400px;
+  }
+  .g-label,
+  .g-type {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    background: #fff;
+  }
+  .g-type {
+    width: max-content;
+    padding-right: 10px;
+  }
+  .gantt-scroll .tail-legs {
+    position: sticky;
+    left: 0;
+    width: calc(100vw - 28px);
+  }
+  .editor-panel.sheet {
+    padding-top: 0 !important;
+  }
+  .editor-panel.sheet .panel-title {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    margin: 0 -16px 14px;
+  }
+}

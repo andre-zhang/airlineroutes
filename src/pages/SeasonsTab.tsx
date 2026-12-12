@@ -19,7 +19,7 @@ export function SeasonsTab({ airline, update }: { airline: Airline; update: Upda
   return (
     <div className="page seasons">
       <h2>Seasons</h2>
-      <table className="list seasons-table">
+      <div className="scroll-x"><table className="list seasons-table">
         <thead>
           <tr>
             <th>Name</th>
@@ -72,7 +72,7 @@ export function SeasonsTab({ airline, update }: { airline: Airline; update: Upda
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       <button onClick={() => update((a) => ({ ...a, seasons: [...a.seasons, { id: uid(), name: 'New season', months: [] }] }))}>+ Season</button>
     </div>
   );

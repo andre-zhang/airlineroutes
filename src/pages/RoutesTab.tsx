@@ -1,3 +1,4 @@
+import { useMobile } from '../components/useMobile';
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AirportDb } from '../lib/airports';
 import type { Airline, Per, Route } from '../lib/types';
@@ -74,6 +75,8 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
   const [filter, setFilter] = useState('');
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'added', dir: -1 });
   const panel = usePanelWidth();
+  const mobile = useMobile();
+  const [adding, setAdding] = useState(false);
   useEffect(() => {
     if (location.search) history.replaceState(null, '', location.pathname);
   }, []);
@@ -199,12 +202,15 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
         existing={existing}
         onAdd={(r) => update((a) => ({ ...a, routes: [...a.routes, r] }))}
         onOpen={select}
+        onClose={mobile ? () => setAdding(false) : undefined}
       />
     );
   }
+  // Phones: the editor is a sheet over the page, opened by tapping a route or "+ Route".
+  const sheet = mobile && (checkedIds.size > 0 || !!selected || adding);
 
   return (
-    <div className="routes-page" style={{ gridTemplateColumns: `minmax(0, 1fr) ${panel.width}px` }}>
+    <div className={`routes-page${sheet ? ' sheet-open' : ''}`} style={mobile ? undefined : { gridTemplateColumns: `minmax(0, 1fr) ${panel.width}px` }}>
       <div className="routes-main">
         <RouteMap
           db={db}
@@ -252,13 +258,13 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
                     />
                   </th>
                   {sortHeader('route', 'Route')}
-                  <th>Cities</th>
-                  {sortHeader('distance', 'Distance', 'num')}
-                  <th className="num">Block</th>
+                  <th className="m-hide">Cities</th>
+                  {sortHeader('distance', 'Distance', 'num m-hide')}
+                  <th className="num m-hide">Block</th>
                   {sortHeader('weekly', 'Each way')}
                   <th>Aircraft</th>
-                  <th>Seasonal</th>
-                  {sortHeader('added', '#', 'num')}
+                  <th className="m-hide">Seasonal</th>
+                  {sortHeader('added', '#', 'num m-hide')}
                 </tr>
               </thead>
               <tbody>
@@ -290,8 +296,14 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
         </section>
       </div>
 
-      <aside className="editor-panel" aria-label="Route editor">
-        <div
+      {mobile && !sheet && (
+        <button type="button" className="primary fab" onClick={() => setAdding(true)}>
+          + Route
+        </button>
+      )}
+      {(!mobile || sheet) && (
+      <aside className={`editor-panel${mobile ? ' sheet' : ''}`} aria-label="Route editor">
+        {!mobile && <div
           className="resizer"
           role="separator"
           aria-orientation="vertical"
@@ -302,9 +314,10 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
             if (e.key === 'ArrowLeft') panel.nudge(20);
             if (e.key === 'ArrowRight') panel.nudge(-20);
           }}
-        />
+        />}
         {panelBody}
       </aside>
+      )}
     </div>
   );
 }
@@ -483,12 +496,14 @@ function NewRoutePanel({
   existing,
   onAdd,
   onOpen,
+  onClose,
 }: {
   airline: Airline;
   db: AirportDb;
   existing: Map<string, string>;
   onAdd: (r: Route) => void;
   onOpen: (id: string) => void;
+  onClose?: () => void;
 }) {
   const originKey = `airlineroutes:lastOrigin:${airline.slug}`;
   const [draft, setDraft] = useState<Route>(() => {
@@ -538,7 +553,14 @@ function NewRoutePanel({
         add();
       }}
     >
-      <div className="panel-title">New route</div>
+      <div className="panel-title">
+        New route
+        {onClose && (
+          <button type="button" className="title-btn" onClick={onClose} aria-label="Close editor">
+            ×
+          </button>
+        )}
+      </div>
       <RouteForm
         route={draft}
         airline={airline}
@@ -608,6 +630,7 @@ function EditRoutePanel({
     onChange((r) => ({ ...r, ...next }));
   };
 
+  const mobile = useMobile();
   return (
     <div className="route-editor">
       <div className="panel-title">
@@ -615,7 +638,7 @@ function EditRoutePanel({
           {route.from} ⇄ {route.to}
         </span>
         <button type="button" className="title-btn" onClick={onClose} aria-label="Close editor">
-          + New route
+          {mobile ? '×' : '+ New route'}
         </button>
       </div>
       <RouteForm
@@ -729,18 +752,18 @@ const RouteRow = memo(function RouteRow({
       <td className="mono strong">
         {r.from} ⇄ {r.to}
       </td>
-      <td className="cities">
+      <td className="cities m-hide">
         {a?.city || a?.name || '?'} – {b?.city || b?.name || '?'}
       </td>
-      <td className="num">{st ? formatDistance(st.km, units) : '–'}</td>
-      <td className="num">{st ? formatDuration(st.minutes) : '–'}</td>
+      <td className="num m-hide">{st ? formatDistance(st.km, units) : '–'}</td>
+      <td className="num m-hide">{st ? formatDuration(st.minutes) : '–'}</td>
       <td>{formatService(r.base)}</td>
       <td>
         {mix.length ? mix.map((m) => `${aircraftLabel(m.id)}${mix.length > 1 ? ` ×${m.n}` : ''}`).join(', ') : <span className="warn-text">unassigned</span>}
         {r.base.runs.some((x) => !x) && mix.length > 0 && <span className="warn-text"> +unassigned</span>}
         {st && st.outOfRange.length > 0 && <span className="warn-text" title={`Out of range: ${st.outOfRange.map((x) => x.model).join(', ')}`}> ⚠ range</span>}
       </td>
-      <td className="muted">
+      <td className="muted m-hide">
         {r.supplements
           .map((s) => {
             const season = seasons.find((x) => x.id === s.seasonId);
@@ -748,7 +771,7 @@ const RouteRow = memo(function RouteRow({
           })
           .join('; ') || '—'}
       </td>
-      <td className="num muted">{i + 1}</td>
+      <td className="num muted m-hide">{i + 1}</td>
     </tr>
   );
 });

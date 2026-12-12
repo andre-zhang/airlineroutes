@@ -8,6 +8,7 @@ import { buildRotations, optimiseRetime, peakMonth, rotationSignature, rotationW
 import type { Airline, RotationAircraft } from '../lib/types';
 import type { Update } from './AirlinePage';
 import { linkHandler, navigate } from '../router';
+import { isMobile } from '../components/useMobile';
 import { Clock, displayMinutes, TimeToggle, useTimeMode } from '../components/Time';
 
 const WEEK = 7 * 1440;
@@ -17,7 +18,7 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
   const snap = airline.rotations;
   const [month, setMonth] = useState(() => snap?.month || peakMonth(airline));
   const [busy, setBusy] = useState(false);
-  const [scale, setScale] = useState<number>(-1); // -1 week, 0-6 a single day
+  const [scale, setScale] = useState<number>(() => (isMobile() ? 0 : -1)); // -1 week, 0-6 a single day (phones start on a day)
   const [open, setOpen] = useState<string | null>(null);
   const stale = !!snap && (snap.signature !== rotationSignature(airline) || snap.month !== month);
   const home = homeZone(airline, db);
@@ -79,7 +80,7 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
       {snap && view && (
         <>
           <h2>Fleet needed</h2>
-          <table className="list fleet-needed">
+          <div className="scroll-x"><table className="list fleet-needed">
             <thead>
               <tr>
                 <th>Aircraft</th>
@@ -107,7 +108,7 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
                 <td className="num">{[...view.types.values()].reduce((n, t) => n + t.flights, 0)}</td>
               </tr>
             </tbody>
-          </table>
+          </table></div>
           {snap.unassigned > 0 && <p className="warn-text">{snap.unassigned} flights/wk have no aircraft.</p>}
 
           <h2 className="with-tools">
@@ -123,6 +124,7 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
               ))}
             </span>
           </h2>
+          <div className="scroll-x gantt-scroll">
           <Gantt
             airline={airline}
             db={db}
@@ -134,6 +136,7 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
             open={open}
             onToggle={(t) => setOpen((o) => (o === t ? null : t))}
           />
+          </div>
         </>
       )}
     </div>
@@ -236,7 +239,7 @@ function TailLegs({ airline, db, legs, monday }: { airline: Airline; db: Airport
       <div className="tt-tools">
         <TimeToggle homeLabel={home.label} />
       </div>
-      <table className="list">
+      <div className="scroll-x"><table className="list">
         <thead>
           <tr>
             <th>Day</th>
@@ -275,7 +278,7 @@ function TailLegs({ airline, db, legs, monday }: { airline: Airline; db: Airport
             );
           })}
         </tbody>
-      </table>
+      </table></div>
     </div>
   );
 }

@@ -12,6 +12,7 @@ export function usePath(): string {
   useEffect(() => {
     const on = () => setPath(location.pathname);
     window.addEventListener('popstate', on);
+    on(); // a child may have navigated before this listener was attached
     return () => window.removeEventListener('popstate', on);
   }, []);
   return path;

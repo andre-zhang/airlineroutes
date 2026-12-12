@@ -86,9 +86,9 @@ export function Home() {
           <thead>
             <tr>
               <th>Name</th>
-              <th>Slug</th>
+              <th className="m-hide">Slug</th>
               <th className="num">Routes</th>
-              <th>Updated</th>
+              <th className="m-hide">Updated</th>
             </tr>
           </thead>
           <tbody>
@@ -101,9 +101,9 @@ export function Home() {
                   </a>
                   {a.iata && <span className="muted"> {a.iata}</span>}
                 </td>
-                <td className="mono">{a.slug}</td>
+                <td className="mono m-hide">{a.slug}</td>
                 <td className="num">{a.routes}</td>
-                <td className="muted">{a.updatedAt ? new Date(a.updatedAt).toLocaleString() : ''}</td>
+                <td className="muted m-hide">{a.updatedAt ? new Date(a.updatedAt).toLocaleString() : ''}</td>
               </tr>
             ))}
           </tbody>

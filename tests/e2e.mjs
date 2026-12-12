@@ -7,7 +7,7 @@ import { createApp } from '../server/index.js';
 import assert from 'node:assert/strict';
 
 // Uses whichever Playwright is installed (local or global).
-const { chromium } = createRequire(import.meta.url)('playwright');
+const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
 // E2E_BASE_URL tests an already-running deployment (e.g. a Vercel preview); otherwise start a local server.
 const dataDir = mkdtempSync(path.join(tmpdir(), 'airlineroutes-'));
@@ -685,6 +685,68 @@ await check('names without latin letters ask for a slug', async () => {
   await page.getByRole('button', { name: 'Create' }).click();
   await page.waitForURL(`${BASE}/kou-kuu`);
   await page.locator('.map svg path.land').waitFor({ state: 'attached' });
+});
+
+await check('phone: view-first layout, editing behind menus', async () => {
+  const ctx = await browser.newContext({ ...devices['iPhone 13'] });
+  const m = await ctx.newPage();
+  m.on('pageerror', (e) => errors.push(e.message));
+  const noOverflow = async (what) => {
+    const [sw, w] = await m.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
+    assert.ok(sw <= w + 1, `${what} overflows sideways: ${sw} > ${w}`);
+  };
+  // Opens on the map, not the editor.
+  await m.goto(`${BASE}/northwind`);
+  await m.waitForURL(`${BASE}/northwind/view`);
+  await m.locator('.map svg path.land').waitFor({ state: 'attached' });
+  assert.equal(await m.locator('nav.tabs').count(), 0);
+  assert.equal(await m.getByRole('link', { name: 'Map' }).getAttribute('class'), 'active');
+  await noOverflow('map view');
+  // Filters live in a sheet.
+  assert.ok(!(await m.getByLabel('Period').isVisible()));
+  await m.getByRole('button', { name: 'Filters' }).click();
+  await m.getByLabel('Period').selectOption('7');
+  await m.getByRole('button', { name: 'Done' }).click();
+  assert.ok(!(await m.getByLabel('Period').isVisible()));
+  await m.getByRole('button', { name: 'Filters · 1' }).waitFor();
+  // Route list as cards; tapping shows its flights.
+  const card = m.locator('.m-route').first();
+  await card.click();
+  await m.locator('.m-routes table.tt').waitFor();
+  assert.equal(await m.locator('.m-routes input.time-input').count(), 0); // read-only here
+  await noOverflow('route timetable');
+  // Boards and flight page.
+  await m.getByRole('link', { name: 'Boards' }).click();
+  await m.locator('.board tbody tr').first().waitFor();
+  await noOverflow('board');
+  await m.locator('.board tbody tr').first().click();
+  await m.locator('.flight-head').waitFor();
+  await noOverflow('flight page');
+  // Rotations start on a single day.
+  await m.getByRole('link', { name: 'Rotations' }).click();
+  await m.getByRole('button', { name: 'Update' }).click();
+  await m.locator('.gantt.day').waitFor();
+  await noOverflow('rotations');
+  // Editing is behind the Edit menu.
+  await m.getByRole('button', { name: /Edit/ }).click();
+  await m.getByRole('link', { name: 'Routes' }).click();
+  await m.waitForURL(`${BASE}/northwind`);
+  await m.locator('tr.route-row').first().waitFor();
+  assert.equal(await m.locator('.editor-panel').count(), 0);
+  await noOverflow('routes');
+  await m.locator('tr.route-row').first().click();
+  await m.locator('.editor-panel.sheet').waitFor();
+  await m.getByRole('button', { name: 'Close editor' }).click();
+  assert.equal(await m.locator('.editor-panel').count(), 0);
+  await m.getByRole('button', { name: '+ Route' }).click();
+  await m.locator('.editor-panel.sheet .new-route').waitFor();
+  await m.getByRole('button', { name: 'Close editor' }).click();
+  await m.getByRole('button', { name: /Edit/ }).click();
+  await m.getByRole('link', { name: 'Fleet' }).click();
+  await m.waitForURL(`${BASE}/northwind/fleet`);
+  await noOverflow('fleet');
+  await m.locator('.m-menu').waitFor({ state: 'detached' });
+  await ctx.close();
 });
 
 await check('home lists airline; delete airline', async () => {

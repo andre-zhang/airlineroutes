@@ -40,7 +40,7 @@ export function FleetTab({ airline, update }: { airline: Airline; update: Update
         {fleet.length === 0 ? (
           <p className="muted">No aircraft.</p>
         ) : (
-          <table className="list">
+          <div className="scroll-x"><table className="list">
             <thead>
               <tr>
                 <th>Aircraft</th>
@@ -69,7 +69,7 @@ export function FleetTab({ airline, update }: { airline: Airline; update: Update
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
 
@@ -84,7 +84,7 @@ export function FleetTab({ airline, update }: { airline: Airline; update: Update
             ))}
           </select>
         </div>
-        <table className="list catalogue">
+        <div className="scroll-x"><table className="list catalogue">
           <thead>
             <tr>
               <th>Manufacturer</th>
@@ -119,7 +119,7 @@ export function FleetTab({ airline, update }: { airline: Airline; update: Update
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       </section>
     </div>
   );

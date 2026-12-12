@@ -13,7 +13,7 @@ export function useRowLimit(total: number, resetKey: string, mustShow = 0) {
     setKey(resetKey);
     setLimit(STEP);
   }
-  const sentinel = useRef<HTMLTableRowElement | null>(null);
+  const sentinel = useRef<any>(null);
   const shown = Math.min(total, Math.max(limit, mustShow));
   const more = shown < total;
   useEffect(() => {

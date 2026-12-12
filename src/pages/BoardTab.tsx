@@ -115,8 +115,8 @@ export function BoardTab({ airline, db, airport }: { airline: Airline; db: Airpo
                 <th>Time</th>
                 <th>Flight</th>
                 <th>{kind === 'dep' ? 'To' : 'From'}</th>
-                <th>Aircraft</th>
-                {fresh && <th>Reg</th>}
+                <th className="m-hide">Aircraft</th>
+                {fresh && <th className="m-hide">Reg</th>}
                 <th>Gate</th>
                 <th>Status</th>
               </tr>
@@ -138,8 +138,8 @@ export function BoardTab({ airline, db, airport }: { airline: Airline; db: Airpo
                     <td>
                       {o?.city || o?.name} <span className="dim">{other}</span>
                     </td>
-                    <td>{aircraftLabel(leg.aircraft) || '—'}</td>
-                    {fresh && <td>{tailFor(fresh, leg.num, weekday(depDate.y, depDate.m, depDate.d)) || ''}</td>}
+                    <td className="m-hide">{aircraftLabel(leg.aircraft) || '—'}</td>
+                    {fresh && <td className="m-hide">{tailFor(fresh, leg.num, weekday(depDate.y, depDate.m, depDate.d)) || ''}</td>}
                     <td>{gateFor(leg, code, db, airline.hubs)}</td>
                     <td className="status">{status(time)}</td>
                   </tr>
