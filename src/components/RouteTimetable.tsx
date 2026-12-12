@@ -103,7 +103,7 @@ export function RouteTimetable({ airline, db, route, onChange }: { airline: Airl
             daysLabel(leg.days)
           )}
         </td>
-        {!onChange && <td className="ac">{aircraftLabel(leg.aircraft) || '—'}</td>}
+        {!onChange && <td className="acft">{aircraftLabel(leg.aircraft) || '—'}</td>}
       </tr>
     );
   };
@@ -122,7 +122,7 @@ export function RouteTimetable({ airline, db, route, onChange }: { airline: Airl
             <th>Dep</th>
             <th>Arr</th>
             <th>Days</th>
-            {!onChange && <th>Aircraft</th>}
+            {!onChange && <th className="acft">Aircraft</th>}
           </tr>
         </thead>
         {services.map((svc, si) => {

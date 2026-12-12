@@ -84,4 +84,10 @@ export interface RotationSnapshot {
   unassigned: number;
 }
 
-export type Retime = Record<string, Record<string, { dep?: number; ret?: number }>>;
+/** Optimiser changes per route, keyed `${svcKey}|${run}`: minutes moved, and whether the aircraft stays overnight at the far end. */
+export type Retime = Record<string, Record<string, RunShift>>;
+export interface RunShift {
+  dep?: number;
+  ret?: number;
+  night?: boolean;
+}

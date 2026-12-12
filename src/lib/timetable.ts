@@ -200,7 +200,8 @@ function pickSlots(ctx: Ctx, n: number, block: number, seed: string, taken: numb
   const chosen: number[] = [];
   const sigma = Math.max(45, Math.min(170, 1440 / (n + 2) / 1.6));
   const base: number[] = [];
-  for (let t = 0; t < 1440; t += 5) base.push(depScore(ctx, t, block));
+  // Nobody leaves between 01:00 and 05:00 local, however many runs there are.
+  for (let t = 0; t < 1440; t += 5) base.push(t >= 60 && t < 300 ? 0 : depScore(ctx, t, block));
   for (let k = 0; k < n; k++) {
     const r = rng(hash(`${seed}|${k}`));
     const others = [...taken, ...chosen];
@@ -230,6 +231,9 @@ function pickReturn(ctx: Ctx, arrAbs: number, turn: number, retBlock: number, se
   let bestS = -1;
   if (!nightStop) {
     for (let t = earliest; t <= earliest + 180; t += 5) {
+      // Nobody leaves between 01:00 and 05:00 local (red-eyes go before 01:00).
+      const local = mod(t, 1440);
+      if (local >= 60 && local < 300) continue;
       // Short turns keep aircraft flying; long-haul can wait a bit more for a good slot.
       const s = score(t) * Math.exp(-(t - earliest) / (retBlock < 240 ? 45 : 100)) * (0.9 + 0.2 * r());
       if (s > bestS) {
@@ -238,7 +242,7 @@ function pickReturn(ctx: Ctx, arrAbs: number, turn: number, retBlock: number, se
       }
     }
     // Long-haul happily leaves late at night (red-eye); short-haul stays overnight instead.
-    if (score(best) >= (retBlock >= 270 ? 0.08 : 0.15)) return best;
+    if (bestS >= 0 && score(best) >= (retBlock >= 270 ? 0.08 : 0.15)) return best;
   }
   // Night stop: leave the next morning.
   let day = Math.floor(earliest / 1440) * 1440;
@@ -364,7 +368,7 @@ function planRouteUncached(route: Route, db: AirportDb, adjust?: Retime[string])
         while (ret - 1440 >= arrAbs + 15) ret -= 1440;
       } else {
         const turn = minTurn(aircraft, outBlock);
-        ret = pickReturn(ctx, arrAbs, turn, retBlock, `${seed}|${i}|${dep}`, slot === nightStop);
+        ret = pickReturn(ctx, arrAbs, turn, retBlock, `${seed}|${i}|${dep}`, adj?.night ?? slot === nightStop);
         if (adj?.ret) {
           const r2 = ret + adj.ret;
           const day = Math.floor(r2 / 1440) * 1440;

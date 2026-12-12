@@ -968,7 +968,7 @@ table.tt tr.ret td.rt {
   color: #555;
 }
 table.tt td.days,
-table.tt td.ac {
+table.tt td.acft {
   color: var(--muted);
   font-size: 12px;
 }
@@ -1582,6 +1582,36 @@ h2.with-tools .seg button {
   .board table th {
     padding: 8px 6px;
   }
+  /* Fixed columns: long city names shorten instead of pushing Status off the screen. */
+  .board table {
+    table-layout: fixed;
+  }
+  .board table td {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .board th.b-time {
+    width: 62px;
+  }
+  .board th.b-flt {
+    width: 78px;
+  }
+  .board th.b-gate {
+    width: 40px;
+  }
+  .board th.b-status {
+    width: 76px;
+  }
+  .board table td {
+    font-size: 13px;
+  }
+  .board .clock {
+    font-size: 14px;
+  }
+  .board td.status {
+    font-size: 12px;
+  }
 
   /* Flight page */
   .flight-head {
@@ -1610,9 +1640,23 @@ h2.with-tools .seg button {
     flex-wrap: wrap;
     gap: 8px;
   }
+  /* No padding on the scroller: sticky labels pin to its edge, and padding let bars show beside them. */
   .gantt-scroll {
     margin: 0 -14px;
-    padding: 0 14px;
+  }
+  .g-row {
+    grid-template-columns: 104px 1fr;
+  }
+  .g-label {
+    padding-left: 14px;
+    font-size: 11px;
+  }
+  .g-type {
+    padding-left: 14px;
+  }
+  /* Aircraft is in the card header already. */
+  .m-routes table.tt .acft {
+    display: none;
   }
   /* Rotations scroll sideways; tail names stay pinned on the left. */
   .gantt {
