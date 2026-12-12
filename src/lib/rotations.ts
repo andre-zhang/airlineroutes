@@ -108,7 +108,7 @@ class FleetCounter {
   private score = new Map<string, { n: number; peak: number }>();
   airborne = 0;
   fleet = 0;
-  /** Minutes spent at the peak, summed over airports: the tie-breaker that steers the search. */
+  /** Aircraft-minutes near each airport's peak, summed: the tie-breaker that steers the search. */
   peakMinutes = 0;
   private arr(code: string) {
     let d = this.diff.get(code);
@@ -127,13 +127,18 @@ class FleetCounter {
       if (!d) continue;
       let run = 0;
       let max = 0;
-      let at = 0;
       for (let t = 0; t < WEEK; t++) {
         run += d[t];
-        if (run > max) {
-          max = run;
-          at = 1;
-        } else if (run === max) at++;
+        if (run > max) max = run;
+      }
+      // Aircraft-minutes within BAND of the peak: roughly how much flying would
+      // have to move to lower it. A smooth guide where the count alone is flat.
+      let at = 0;
+      const floor = max - BAND;
+      run = 0;
+      for (let t = 0; t < WEEK; t++) {
+        run += d[t];
+        if (run > floor) at += run - floor;
       }
       const old = this.score.get(code);
       if (old) {
@@ -163,14 +168,15 @@ export function minFleet(insts: Inst[]): number {
 //
 // Departure times are first generated per route without looking at aircraft,
 // so busy hours (the evening transatlantic bank, say) set the fleet size while
-// jets sit idle the rest of the day. Local search: move individual flights by
-// up to MAX_SHIFT minutes, keeping a move when the type needs no more aircraft
-// and spends less time at its peak. Flights stay at sensible local hours and
-// manually set times are never moved.
+// jets sit idle the rest of the day. Local search: move a flight, or a whole
+// round trip, by up to MAX_SHIFT minutes, keeping the move when the type needs
+// no more aircraft and has less flying crowded near its peaks. Flights stay at
+// sensible local hours and manually set times are never moved.
 
-const MAX_SHIFT = 150;
-const SHIFT_COST = 0.5; // peak-minutes per minute moved
-const STEPS = [5, 10, 15, 20, 30, 45, 60, 90, 120, 150];
+const MAX_SHIFT = 240;
+const BAND = 8; // aircraft below the peak that still count towards it (tuned on a 291-route network)
+const SHIFT_COST = 0.5; // per minute moved, in the same aircraft-minutes as BAND's area
+const STEPS = [5, 10, 15, 20, 30, 45, 60, 90, 120, 150, 180, 240];
 
 interface Unit {
   route: Route;
@@ -179,9 +185,18 @@ interface Unit {
   key: string;
   set: { dep: boolean; ret: boolean };
   insts: Inst[];
+  /** Current planned outbound departure and return (local minutes, as planned). */
+  dep: number;
+  ret: number;
 }
 
-export function optimiseRetime(airline: Airline, db: AirportDb, month: number, budgetMs = 6000): Retime {
+export function optimiseRetime(
+  airline: Airline,
+  db: AirportDb,
+  month: number,
+  budgetMs = 6000,
+  onProgress?: (done: number, aircraft: number) => void,
+): Retime {
   const t0 = Date.now();
   const monday = rotationWeek(month);
   let retime: Retime = {};
@@ -194,11 +209,21 @@ export function optimiseRetime(airline: Airline, db: AirportDb, month: number, b
       const insts = legInstances(ret, airline, db, monday, legInstances(out, airline, db, monday));
       if (!insts.length) continue;
       const list = byType.get(plan.aircraft) || [];
-      list.push({ route: out.route, svc: plan.svc, run: plan.run, key: `${svcKey(out.route, plan.svc)}|${plan.run}`, set: { dep: plan.set.dep, ret: plan.set.ret }, insts });
+      list.push({ route: out.route, svc: plan.svc, run: plan.run, key: `${svcKey(out.route, plan.svc)}|${plan.run}`, set: { dep: plan.set.dep, ret: plan.set.ret }, insts, dep: plan.dep, ret: plan.ret });
       byType.set(plan.aircraft, list);
       all += insts.length;
     }
   }
+
+  const counters = new Map<string, FleetCounter>();
+  for (const [type, units] of byType) {
+    const c = new FleetCounter();
+    for (const u of units) for (const i of u.insts) c.edit(i, 1);
+    c.recount();
+    counters.set(type, c);
+  }
+  const fleet = () => [...counters.values()].reduce((n, c) => n + c.total, 0);
+  let lastReport = 0;
 
   let share = 0;
   for (const [type, units] of byType) {
@@ -207,26 +232,45 @@ export function optimiseRetime(airline: Airline, db: AirportDb, month: number, b
     const deadline = t0 + budgetMs * share;
     if (units.every((u) => u.set.dep && u.set.ret)) continue;
     const r = rng(hash(`opt|${type}|${month}`));
-    const c = new FleetCounter();
-    for (const u of units) for (const i of u.insts) c.edit(i, 1);
-    c.recount();
+    const c = counters.get(type)!;
     // Stop early once a long run of tries finds nothing better.
     let stale = 0;
     const patience = 2000 + 25 * units.length;
     for (let iter = 0; stale < patience; iter++, stale++) {
-      if ((iter & 15) === 0 && Date.now() > deadline) break;
+      if ((iter & 15) === 0) {
+        const now = Date.now();
+        if (now > deadline) break;
+        if (onProgress && now - lastReport > 250) {
+          lastReport = now;
+          onProgress(Math.min(1, (now - t0) / budgetMs), fleet());
+        }
+      }
       const u = units[Math.floor(r() * units.length)];
-      let field: 'dep' | 'ret' = r() < 0.5 ? 'dep' : 'ret';
-      if (u.set[field]) field = field === 'dep' ? 'ret' : 'dep';
-      if (u.set[field]) continue;
       const rid = u.route.id;
-      const cur = retime[rid]?.[u.key]?.[field] || 0;
+      const old = retime[rid]?.[u.key] || {};
       const step = STEPS[Math.floor(r() * STEPS.length)] * (r() < 0.5 ? -1 : 1);
-      const next = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, cur + step));
-      if (next === cur) continue;
-      const adj = { ...retime[rid], [u.key]: { ...retime[rid]?.[u.key], [field]: next } };
-      const run = routeLegs({ ...airline, retime: { [rid]: adj } }, db, u.route).find((x) => x.plan.svc === u.svc && x.plan.run === u.run);
+      const clamp = (v: number) => Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, v));
+      const plan = (shift: { dep?: number; ret?: number }) =>
+        routeLegs({ ...airline, retime: { [rid]: { ...retime[rid], [u.key]: shift } } }, db, u.route).find((x) => x.plan.svc === u.svc && x.plan.run === u.run);
+      let shift: { dep?: number; ret?: number };
+      const kind = r();
+      if (kind < 0.4 && !u.set.dep && !u.set.ret) {
+        // Move the whole round trip, keeping the turnaround at the far end.
+        const dep = clamp((old.dep || 0) + step);
+        const base = plan({ dep, ret: 0 });
+        if (!base) continue;
+        const want = u.ret + (base.plan.dep - u.dep);
+        shift = { dep, ret: clamp(want - base.plan.ret) };
+      } else {
+        let field: 'dep' | 'ret' = kind < 0.7 ? 'dep' : 'ret';
+        if (u.set[field]) field = field === 'dep' ? 'ret' : 'dep';
+        if (u.set[field]) continue;
+        shift = { ...old, [field]: clamp((old[field] || 0) + step) };
+      }
+      if ((shift.dep || 0) === (old.dep || 0) && (shift.ret || 0) === (old.ret || 0)) continue;
+      const run = plan(shift);
       if (!run) continue;
+      const adj = { ...retime[rid], [u.key]: shift };
       const insts = legInstances(run.ret, airline, db, monday, legInstances(run.out, airline, db, monday));
       if (insts.length === u.insts.length && insts.every((x, k) => x.dep === u.insts[k].dep && x.arr === u.insts[k].arr)) continue;
       const before = { n: c.total, peak: c.peakMinutes };
@@ -235,11 +279,14 @@ export function optimiseRetime(airline: Airline, db: AirportDb, month: number, b
       for (const i of insts) c.edit(i, 1);
       const n = c.recount(codes);
       // Moving a flight costs a little, so times only drift from their natural slot when it helps.
-      const pull = SHIFT_COST * (Math.abs(next) - Math.abs(cur));
+      const moved = (x: { dep?: number; ret?: number }) => Math.abs(x.dep || 0) + Math.abs(x.ret || 0);
+      const pull = SHIFT_COST * (moved(shift) - moved(old));
       if (n < before.n || (n === before.n && c.peakMinutes + pull <= before.peak)) {
         if (n < before.n || c.peakMinutes + pull < before.peak) stale = 0;
         retime = { ...retime, [rid]: adj };
         u.insts = insts;
+        u.dep = run.plan.dep;
+        u.ret = run.plan.ret;
       } else {
         for (const i of insts) c.edit(i, -1);
         for (const i of u.insts) c.edit(i, 1);
@@ -247,6 +294,7 @@ export function optimiseRetime(airline: Airline, db: AirportDb, month: number, b
       }
     }
   }
+  onProgress?.(1, fleet());
   return retime;
 }
 

@@ -443,24 +443,41 @@ const numCache = new WeakMap<Route[], Numbering>();
 export function numbering(airline: Airline, db: AirportDb): Numbering {
   const hit = numCache.get(airline.routes);
   if (hit) return hit;
-  const counters: Record<Band, number> = { ...BAND_START };
-  const byRoute = new Map<string, number[]>();
-  const routeOf = new Map<number, Route>();
+  // Count each band first; a band that outgrows its block pushes the next band's
+  // start up (to the next hundred) so numbers never collide.
+  const bandOf: { route: Route; bands: Band[] }[] = [];
+  const size: Record<Band, number> = { long: 0, medium: 0, short: 0, regional: 0 };
   for (const route of airline.routes) {
     const a = db.byCode.get(route.from);
     const b = db.byCode.get(route.to);
     if (!a || !b) continue;
     const km = distanceKm(a.lat, a.lon, b.lat, b.lon);
-    const nums: number[] = [];
+    const bands: Band[] = [];
     for (const svc of [route.base, ...route.supplements]) {
       for (let i = 0; i < svc.count; i++) {
         const bd = band(km, primaryAircraft(route.base) || svc.runs[i] || '');
-        const num = counters[bd];
-        counters[bd] += 2;
-        nums.push(num);
-        routeOf.set(num, route);
-        routeOf.set(num + 1, route);
+        bands.push(bd);
+        size[bd] += 2;
       }
+    }
+    bandOf.push({ route, bands });
+  }
+  const counters = { ...BAND_START };
+  let next = 1;
+  for (const bd of ['long', 'medium', 'short', 'regional'] as Band[]) {
+    counters[bd] = Math.max(BAND_START[bd], Math.ceil((next - 1) / 100) * 100 + 1);
+    next = counters[bd] + size[bd];
+  }
+  const byRoute = new Map<string, number[]>();
+  const routeOf = new Map<number, Route>();
+  for (const { route, bands } of bandOf) {
+    const nums: number[] = [];
+    for (const bd of bands) {
+      const num = counters[bd];
+      counters[bd] += 2;
+      nums.push(num);
+      routeOf.set(num, route);
+      routeOf.set(num + 1, route);
     }
     byRoute.set(route.id, nums);
   }

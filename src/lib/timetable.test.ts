@@ -195,7 +195,7 @@ describe('schedule optimiser', () => {
     for (const l of tt.legs) if (l.dir === 'out') expect(l.dep).toBeGreaterThanOrEqual(300);
     for (const [rid, runs] of Object.entries(retime)) {
       expect(rid).not.toBe('');
-      for (const v of Object.values(runs)) for (const d of Object.values(v)) expect(Math.abs(d!)).toBeLessThanOrEqual(150);
+      for (const v of Object.values(runs)) for (const d of Object.values(v)) expect(Math.abs(d!)).toBeLessThanOrEqual(240);
     }
     const util = after.aircraft.reduce((n, a) => n + a.blockMinutes, 0) / after.aircraft.length / 7 / 60;
     expect(util).toBeGreaterThan(10);
@@ -237,6 +237,23 @@ describe('night stops', () => {
     const tt = timetable(airline([r]), db);
     const run = tt.byRoute.get(r.id)!.find((x) => x.plan.ret >= 1440)!;
     expect(run.ret.days).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  });
+});
+
+describe('flight numbers', () => {
+  it('never collide when a band outgrows its block', () => {
+    const many = Array.from({ length: 30 }, (_, k) => k);
+    const dests = ['YUL', 'YOW', 'YHZ', 'YQB', 'YQT', 'BOS', 'LGA', 'ORD', 'DTW', 'PHL'];
+    // 10 × 25 short-haul round trips need 500 numbers from 601, past regional's usual 1001.
+    const al = airline(dests.map((d) => route('YYZ', d, svc(25, 'day', 'a220-300'))).concat(many.slice(0, 5).map((k) => route('YTZ', dests[k], svc(12, 'day', 'dash8-400')))));
+    const legs = timetable(al, db).legs;
+    const nums = legs.map((l) => l.num);
+    expect(new Set(nums).size).toBe(nums.length);
+    const short = legs.filter((l) => l.aircraft === 'a220-300').map((l) => l.num);
+    const regional = legs.filter((l) => l.aircraft === 'dash8-400').map((l) => l.num);
+    expect(Math.min(...short)).toBe(601);
+    expect(Math.max(...short)).toBeGreaterThan(1001);
+    expect(Math.min(...regional)).toBe(1101);
   });
 });
 

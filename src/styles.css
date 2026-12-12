@@ -1150,6 +1150,25 @@ tr.tt-group button {
 }
 
 /* Rotations */
+.opt-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.opt-progress .bar {
+  width: 120px;
+  height: 4px;
+  background: var(--rule);
+}
+.opt-progress .bar > span {
+  display: block;
+  height: 100%;
+  background: var(--text);
+  transition: width 0.25s;
+}
 .fleet-needed {
   max-width: 760px;
   margin-bottom: 10px;

@@ -1,14 +1,18 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { AirportDb } from '../lib/airports';
 import { aircraftLabel } from '../lib/aircraft';
 import { MONTHS } from '../lib/schedule';
 import { addDays, DAYS, hhmm, mod, offsetOnDate, type YMD } from '../lib/time';
 import { airlineCode, arrivalLocal, homeZone } from '../lib/timetable';
-import { buildRotations, optimiseRetime, peakMonth, rotationSignature, rotationWeek, weekInstances } from '../lib/rotations';
+import { peakMonth, rotationSignature, rotationWeek, weekInstances } from '../lib/rotations';
 import type { Airline, RotationAircraft } from '../lib/types';
 import type { Update } from './AirlinePage';
 import { linkHandler, navigate } from '../router';
 import { isMobile } from '../components/useMobile';
+import type { OptimiseMessage, OptimiseRequest } from '../lib/optimise.worker';
+
+/** How long Update searches for better departure times. */
+const OPTIMISE_MS = 20000;
 import { Clock, displayMinutes, TimeToggle, useTimeMode } from '../components/Time';
 
 const WEEK = 7 * 1440;
@@ -23,15 +27,33 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
   const stale = !!snap && (snap.signature !== rotationSignature(airline) || snap.month !== month);
   const home = homeZone(airline, db);
 
+  const [progress, setProgress] = useState<{ done: number; aircraft: number } | null>(null);
+  const [error, setError] = useState('');
+  const worker = useRef<Worker | null>(null);
+  useEffect(() => () => worker.current?.terminate(), []);
+
   const run = () => {
     setBusy(true);
-    setTimeout(() => {
-      // Nudge generated times so aircraft chain better, then build rotations on the result.
-      const retime = optimiseRetime({ ...airline, retime: undefined }, db, month);
-      const next = buildRotations({ ...airline, retime }, db, month);
-      update((a) => ({ ...a, retime, rotations: next }), { record: false });
-      setBusy(false);
-    }, 20);
+    setError('');
+    setProgress(null);
+    worker.current?.terminate();
+    // Search departure times for fewer aircraft in a worker, then build rotations on the result.
+    const w = new Worker(new URL('../lib/optimise.worker.ts', import.meta.url), { type: 'module' });
+    worker.current = w;
+    w.onmessage = (e: MessageEvent<OptimiseMessage>) => {
+      const m = e.data;
+      if (m.type === 'progress') setProgress({ done: m.done, aircraft: m.aircraft });
+      else {
+        if (m.type === 'done') update((a) => ({ ...a, retime: m.retime, rotations: m.rotations }), { record: false });
+        else setError(m.message);
+        w.terminate();
+        worker.current = null;
+        setBusy(false);
+        setProgress(null);
+      }
+    };
+    const req: OptimiseRequest = { airline, month, budgetMs: OPTIMISE_MS };
+    w.postMessage(req);
   };
 
   const view = useMemo(() => {
@@ -69,8 +91,17 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
           ))}
         </select>
         <button className="primary" onClick={run} disabled={busy || !airline.routes.length}>
-          {busy ? 'Updating…' : 'Update'}
+          {busy ? 'Optimising…' : 'Update'}
         </button>
+        {busy && (
+          <span className="opt-progress" aria-live="polite">
+            <span className="bar">
+              <span style={{ width: `${Math.round((progress?.done || 0) * 100)}%` }} />
+            </span>
+            {progress ? `${progress.aircraft.toLocaleString()} aircraft` : 'Starting…'}
+          </span>
+        )}
+        {error && <span className="error">{error}</span>}
         {snap && (
           <span className={stale ? 'warn-text' : 'muted'}>
             {stale ? 'Out of date · ' : ''}
