@@ -112,19 +112,10 @@ export function directionalBlock(km: number, aircraftId: string, brg: number): n
   return Math.max(25, Math.round((air + overhead) / 5) * 5);
 }
 
-export function minTurn(aircraftId: string, block: number): number {
-  switch (aircraftById(aircraftId)?.category) {
-    case 'Turboprop':
-      return 25;
-    case 'Regional jet':
-      return 30;
-    case 'Narrowbody':
-      return block > 240 ? 60 : 40;
-    case 'Widebody':
-      return block > 480 ? 105 : 80;
-    default:
-      return 45;
-  }
+/** Minimum turnaround, by size: under 100 seats 30 min, 100–200 seats 45 min, over 200 seats 60 min. */
+export function minTurn(aircraftId: string): number {
+  const seats = aircraftById(aircraftId)?.seats ?? 150;
+  return seats < 100 ? 30 : seats <= 200 ? 45 : 60;
 }
 
 // ---- planning ------------------------------------------------------------
@@ -325,7 +316,7 @@ function routeSlots(route: Route, ctx: Ctx): ServiceSlots[] {
 function nightStopSlot(ctx: Ctx, slots: number[], ac: string, outBlock: number, seed: string): number {
   const retBlock = directionalBlock(ctx.km, ac, ctx.brgRet);
   if (slots.length < 2 || retBlock >= 270) return -1;
-  const turn = minTurn(ac, outBlock);
+  const turn = minTurn(ac);
   const arrs = slots.map((dep) => dep - ctx.offA + ctx.offB + outBlock);
   const rets = arrs.map((arr, i) => pickReturn(ctx, arr, turn, retBlock, `${seed}|${i}|${slots[i]}`));
   if (rets.some((t) => t >= 1440 || mod(t, 1440) <= 8.5 * 60)) return -1;
@@ -362,12 +353,13 @@ function planRouteUncached(route: Route, db: AirportDb, adjust?: Retime[string])
       if (ov.dep === undefined && adj?.dep && sane(dep + adj.dep, outBlock, ctx.offA, ctx.offB)) dep += adj.dep;
       const arrAbs = dep - ctx.offA + ctx.offB + outBlock;
       let ret: number;
+      const turn = minTurn(aircraft);
       if (ov.ret !== undefined) {
+        // A manual return still needs the turnaround: too soon means the next day.
         ret = ov.ret;
-        while (ret < arrAbs + 15) ret += 1440;
-        while (ret - 1440 >= arrAbs + 15) ret -= 1440;
+        while (ret < arrAbs + turn) ret += 1440;
+        while (ret - 1440 >= arrAbs + turn) ret -= 1440;
       } else {
-        const turn = minTurn(aircraft, outBlock);
         ret = pickReturn(ctx, arrAbs, turn, retBlock, `${seed}|${i}|${dep}`, adj?.night ?? slot === nightStop);
         if (adj?.ret) {
           const r2 = ret + adj.ret;

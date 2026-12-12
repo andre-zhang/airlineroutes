@@ -1150,6 +1150,18 @@ tr.tt-group button {
 }
 
 /* Rotations */
+.retime-window {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  color: var(--muted);
+  gap: 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.retime-window input {
+  width: 64px;
+}
 .opt-progress {
   display: inline-flex;
   align-items: center;
@@ -1231,6 +1243,7 @@ h2.with-tools .seg button {
 }
 .g-track {
   position: relative;
+  overflow: clip;
   height: 18px;
   background: var(--bg-alt);
 }
@@ -1251,6 +1264,7 @@ h2.with-tools .seg button {
 }
 .g-bar {
   position: absolute;
+  box-sizing: border-box;
   top: 1px;
   height: 16px;
   padding: 0 0 0 3px;
@@ -1261,12 +1275,32 @@ h2.with-tools .seg button {
   border-right: 1px solid #fff;
   font-size: 9px;
   line-height: 16px;
-  overflow: hidden;
+  /* clip, not hidden: hidden would make the bar its own scroller and the sticky label stick inside it. */
+  overflow: clip;
   text-align: left;
   white-space: nowrap;
 }
 .g-bar:hover:not(:disabled) {
   background: var(--brand);
+}
+/* The route stays readable when the bar's start is scrolled under the tail names. */
+.g-bar span {
+  position: sticky;
+  display: inline-block;
+  left: 154px;
+}
+/* The chart scrolls inside its own box so the time axis can stay on top. */
+.gantt-scroll {
+  max-height: calc(100dvh - 120px);
+  overflow: auto;
+  overscroll-behavior-x: contain;
+}
+.g-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #fff;
+  border-bottom: 1px solid var(--rule);
 }
 .g-type {
   font-weight: 600;
@@ -1671,6 +1705,12 @@ h2.with-tools .seg button {
     left: 0;
     z-index: 2;
     background: #fff;
+  }
+  .g-head .g-label {
+    z-index: 4;
+  }
+  .g-bar span {
+    left: 108px;
   }
   .g-type {
     width: max-content;

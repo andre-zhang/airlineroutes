@@ -1,17 +1,13 @@
 // Aircraft rotations: chain a week of flights onto individual aircraft.
 //
-// Greedy, per aircraft type: walk the week's flights in departure order and
-// give each one to any aircraft of the type that is on the ground at that
-// airport and has finished its turnaround, whatever route it flew in on (on a
-// return leg preferring the aircraft that flew out, otherwise the one that
-// landed most recently). If none is
-// free, a new aircraft is added. The week is run twice, the second time
-// starting from where the aircraft ended the first week, so the schedule
-// repeats week to week. The number of aircraft used is the fleet estimate.
+// Per aircraft type, any aircraft on the ground at an airport that has finished
+// its turnaround can take the next departure, whatever route it flew in on.
+// The week repeats, so the chains are built as loops (see successors), and the
+// number of aircraft needed is exact: the same as minFleet counts.
 
 import type { AirportDb } from './airports';
 import { aircraftById } from './aircraft';
-import { hash, minTurn, operatesOn, rng, routeLegs, svcKey, timetable, type Leg } from './timetable';
+import { hash, homeZone, minTurn, operatesOn, rng, routeLegs, svcKey, timetable, type Leg } from './timetable';
 import { addDays, mod, offsetOnDate, weekday, type YMD } from './time';
 import type { Airline, Retime, Route, RotationAircraft, RotationSnapshot, RunShift } from './types';
 
@@ -26,10 +22,8 @@ interface Inst {
 }
 
 interface Plane {
-  at: string;
-  ready: number;
-  lastNum: number;
   legs: Inst[];
+  prev?: Inst;
 }
 
 /** Monday of the week containing the 15th of the month, this year. */
@@ -56,39 +50,100 @@ export function weekInstances(airline: Airline, db: AirportDb, monday: YMD): Ins
   return out.sort((a, b) => a.dep - b.dep || a.leg.num - b.leg.num);
 }
 
-function assign(insts: Inst[], planes: Plane[]): Plane[] {
-  for (const inst of insts) {
-    // Any aircraft of the type on the ground here and turned around can take the flight, whatever
-    // route it came in on. On the way home prefer the one that flew out (tidy round trips); otherwise
-    // take the one that landed most recently (tightest connection).
-    const home = inst.leg.dir === 'ret';
-    let best: Plane | null = null;
-    for (const p of planes) {
-      if (p.at !== inst.leg.from || p.ready > inst.dep) continue;
-      if (!best) best = p;
-      else if (home && (p.lastNum === inst.leg.pairNum) !== (best.lastNum === inst.leg.pairNum)) {
-        if (p.lastNum === inst.leg.pairNum) best = p;
-      } else if (p.ready > best.ready) best = p;
+/**
+ * Who flies next: for each flight, the flight its aircraft takes after it.
+ *
+ * Per airport, walk the week from the moment fewest aircraft are needed on the
+ * ground (none are: every one there is about to be used, or left). From there
+ * departures always find an aircraft that has landed and turned round, and by
+ * the end of the walk every arrival has been used, so the week loops: the
+ * aircraft that land on Sunday night are the ones that leave on Monday.
+ * A return leg prefers the aircraft that flew out (tidy round trips); otherwise
+ * the one that turned round most recently (tightest connection).
+ */
+function successors(list: Inst[]): Map<Inst, Inst> {
+  const events = new Map<string, { t: number; kind: 0 | 1; inst: Inst }[]>();
+  const add = (code: string, t: number, kind: 0 | 1, inst: Inst) => {
+    let e = events.get(code);
+    if (!e) events.set(code, (e = []));
+    e.push({ t: mod(t, WEEK), kind, inst });
+  };
+  for (const i of list) {
+    add(i.leg.to, ready(i), 0, i); // aircraft free (kind 0 sorts first in a minute)
+    add(i.leg.from, i.dep, 1, i);
+  }
+  const next = new Map<Inst, Inst>();
+  for (const e of events.values()) {
+    e.sort((x, y) => x.t - y.t || x.kind - y.kind);
+    // Start just after the lowest point of (ready so far − departed so far).
+    let run = 0;
+    let low = 0;
+    let cut = 0;
+    for (let k = 0; k < e.length; k++) {
+      run += e[k].kind === 0 ? 1 : -1;
+      if (run < low) {
+        low = run;
+        cut = k + 1;
+      }
     }
-    if (!best) {
-      best = { at: inst.leg.from, ready: -Infinity, lastNum: -1, legs: [] };
-      planes.push(best);
+    const pool: Inst[] = [];
+    for (let k = 0; k < e.length; k++) {
+      const { kind, inst } = e[(cut + k) % e.length];
+      if (kind === 0) {
+        pool.push(inst);
+        continue;
+      }
+      let pick = pool.length - 1;
+      if (inst.leg.dir === 'ret') {
+        for (let j = pool.length - 1; j >= 0; j--) {
+          if (pool[j].leg.num === inst.leg.pairNum) {
+            pick = j;
+            break;
+          }
+        }
+      }
+      next.set(pool[pick], inst);
+      pool.splice(pick, 1);
     }
-    best.legs.push(inst);
-    best.at = inst.leg.to;
-    best.lastNum = inst.leg.num;
-    best.ready = inst.arr + minTurn(inst.leg.aircraft, inst.leg.block);
+  }
+  return next;
+}
+
+/**
+ * Rotate one aircraft type over a week that repeats. Following each flight to
+ * the next gives loops; a loop taking k weeks to come round is flown by k
+ * aircraft, each a week apart in it, so every aircraft's week ends where its
+ * next one begins. Weeks start on Monday 00:00 home time (`off` from UTC), as
+ * the Gantt shows them.
+ */
+function rotateType(list: Inst[], off: number): Plane[] {
+  const next = successors(list);
+  const seen = new Set<Inst>();
+  const planes: Plane[] = [];
+  for (const first of list) {
+    if (seen.has(first)) continue;
+    // Unroll the loop: u is each flight's departure (home time) counted on from the first.
+    const loop: { inst: Inst; u: number }[] = [];
+    let u = mod(first.dep + off, WEEK);
+    for (let i: Inst | undefined = first; i && !seen.has(i); i = next.get(i)) {
+      seen.add(i);
+      loop.push({ inst: i, u });
+      const n = next.get(i);
+      if (n) u += i.leg.block + minTurn(i.leg.aircraft) + mod(n.dep - ready(i), WEEK);
+    }
+    const weeks = Math.max(1, Math.round((u - loop[0].u) / WEEK));
+    const mine: Plane[] = Array.from({ length: weeks }, () => ({ legs: [] }));
+    for (const x of loop) mine[Math.floor(x.u / WEEK) % weeks].legs.push(x.inst);
+    for (const p of mine) {
+      p.legs.sort((x, y) => mod(x.dep + off, WEEK) - mod(y.dep + off, WEEK));
+      // The flight that brings this aircraft into the week: the one before its first.
+      const firstLeg = p.legs[0];
+      if (firstLeg) p.prev = loop[(loop.findIndex((x) => x.inst === firstLeg) - 1 + loop.length) % loop.length].inst;
+    }
+    planes.push(...mine.filter((p) => p.legs.length));
   }
   return planes;
 }
-
-/** Rotate one aircraft type over a week, repeating so the week wraps around. */
-function rotateType(list: Inst[]): Plane[] {
-  const first = assign(list, []);
-  const start = first.map((p) => ({ at: p.at, ready: p.ready - WEEK, lastNum: p.lastNum, legs: [] as Inst[] }));
-  return assign(list, start).filter((p) => p.legs.length);
-}
-
 
 // ---- fleet count ---------------------------------------------------------
 //
@@ -100,7 +155,7 @@ function rotateType(list: Inst[]): Plane[] {
 // the air (or turning) as the week starts. Aircraft are pooled across routes,
 // so a jet back from London can go straight out to Miami.
 
-const ready = (i: Inst) => i.arr + minTurn(i.leg.aircraft, i.leg.block);
+const ready = (i: Inst) => i.arr + minTurn(i.leg.aircraft);
 
 /**
  * The count is the same whenever the week is taken to start, but the search
@@ -199,11 +254,14 @@ export function minFleet(insts: Inst[]): number {
 // Departure times are first generated per route without looking at aircraft,
 // so busy hours (the evening transatlantic bank, say) set the fleet size while
 // jets sit idle the rest of the day. Local search: move a flight, or a whole
-// round trip, by up to MAX_SHIFT minutes, keeping the move when the type needs
+// round trip, by up to the airline's window (retimeWindow, default an hour), keeping the move when the type needs
 // no more aircraft and has less flying crowded near its peaks. Flights stay at
 // sensible local hours and manually set times are never moved.
 
-const MAX_SHIFT = 240;
+/** Largest move Update may make to a generated time, either way, in minutes. */
+export const MAX_WINDOW = 240;
+export const DEFAULT_WINDOW = 60;
+export const retimeWindow = (a: Airline) => Math.max(0, Math.min(MAX_WINDOW, Math.round(a.retimeWindow ?? DEFAULT_WINDOW)));
 const BAND = 8; // aircraft below the peak that still count towards it (tuned on a 291-route network)
 const SHIFT_COST = 0.5; // per minute moved, in the same aircraft-minutes as BAND's area
 // Per minute a departure leaves before 06:30 local: without it ties drift to the 05:00 limit.
@@ -237,6 +295,9 @@ export function optimiseRetime(
   const t0 = Date.now();
   const monday = rotationWeek(month);
   let retime: Retime = {};
+  const maxShift = retimeWindow(airline);
+  if (maxShift < 5) return retime;
+  const steps = STEPS.filter((x) => x <= maxShift);
   const tt = timetable({ ...airline, retime }, db);
   const byType = new Map<string, Unit[]>();
   let all = 0;
@@ -293,8 +354,8 @@ export function optimiseRetime(
         const u = units[Math.floor(r() * units.length)];
         const rid = u.route.id;
         const old = retime[rid]?.[u.key] || {};
-        const step = STEPS[Math.floor(r() * STEPS.length)] * (r() < 0.5 ? -1 : 1);
-        const clamp = (v: number) => Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, v));
+        const step = steps[Math.floor(r() * steps.length)] * (r() < 0.5 ? -1 : 1);
+        const clamp = (v: number) => Math.max(-maxShift, Math.min(maxShift, v));
         const plan = (shift: RunShift) =>
           routeLegs({ ...airline, retime: { [rid]: { ...retime[rid], [u.key]: shift } } }, db, u.route).find((x) => x.plan.svc === u.svc && x.plan.run === u.run);
         let shift: RunShift;
@@ -372,15 +433,17 @@ export function registrationCountry(airline: Airline, db: AirportDb): string {
 }
 
 /** Bump when generated times change, so saved rotations show as out of date. */
-const SCHEDULE_VERSION = 3;
+const SCHEDULE_VERSION = 4;
 
 export function rotationSignature(airline: Airline): string {
-  return String(hash(JSON.stringify([SCHEDULE_VERSION, airline.routes, airline.seasons, airline.hubs, airline.iata, airline.retime || {}])));
+  return String(hash(JSON.stringify([SCHEDULE_VERSION, retimeWindow(airline), airline.routes, airline.seasons, airline.hubs, airline.iata, airline.retime || {}])));
 }
 
 export function buildRotations(airline: Airline, db: AirportDb, month: number): RotationSnapshot {
   const monday = rotationWeek(month);
   const insts = weekInstances(airline, db, monday);
+  const mid = addDays(monday, 3);
+  const off = offsetOnDate(homeZone(airline, db).tz, mid.y, mid.m, mid.d);
   const byType = new Map<string, Inst[]>();
   let unassigned = 0;
   for (const i of insts) {
@@ -409,13 +472,14 @@ export function buildRotations(airline: Airline, db: AirportDb, month: number): 
   const aircraft: RotationAircraft[] = [];
   const types = [...byType.keys()].sort((a, b) => (aircraftById(b)?.seats || 0) - (aircraftById(a)?.seats || 0));
   for (const type of types) {
-    const planes = rotateType(byType.get(type)!);
-    planes.sort((a, b) => a.legs[0].dep - b.legs[0].dep);
+    const planes = rotateType(byType.get(type)!, off);
+    planes.sort((a, b) => mod(a.legs[0].dep + off, WEEK) - mod(b.legs[0].dep + off, WEEK));
     for (const p of planes) {
       aircraft.push({
         tail: tail(),
         type,
         legs: p.legs.map((i) => i.id),
+        prev: p.prev?.id,
         blockMinutes: p.legs.reduce((n, i) => n + i.leg.block, 0),
       });
     }

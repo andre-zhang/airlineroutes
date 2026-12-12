@@ -195,10 +195,70 @@ describe('schedule optimiser', () => {
     for (const l of tt.legs) if (l.dir === 'out') expect(l.dep).toBeGreaterThanOrEqual(300);
     for (const [rid, runs] of Object.entries(retime)) {
       expect(rid).not.toBe('');
-      for (const v of Object.values(runs)) for (const d of Object.values(v)) expect(Math.abs(d!)).toBeLessThanOrEqual(240);
+      for (const v of Object.values(runs)) for (const d of Object.values(v)) expect(Math.abs(d!)).toBeLessThanOrEqual(60);
     }
     const util = after.aircraft.reduce((n, a) => n + a.blockMinutes, 0) / after.aircraft.length / 7 / 60;
     expect(util).toBeGreaterThan(10);
+  });
+});
+
+describe('turnarounds and the repeating week', () => {
+  it('turns by size: under 100 seats 30 min, 100-200 seats 45, over 200 seats 60', async () => {
+    const { minTurn } = await import('./timetable');
+    expect(minTurn('dash8-400')).toBe(30);
+    expect(minTurn('e195')).toBe(45);
+    expect(minTurn('a220-300')).toBe(45);
+    expect(minTurn('b757-200')).toBe(45);
+    expect(minTurn('a321neo')).toBe(60);
+    expect(minTurn('b787-9')).toBe(60);
+  });
+
+  it('every jet flies a connected week, turns round in time, and is the jet that lands into Monday', async () => {
+    const { minTurn } = await import('./timetable');
+    const { weekInstances, rotationWeek, minFleet, optimiseRetime } = await import('./rotations');
+    const S = (count: number, ac: string) => svc(count, 'day', ac);
+    let al = airline([
+      route('YYZ', 'LHR', S(2, 'b787-9')), route('YYZ', 'NRT', S(1, 'b787-9')), route('YYZ', 'YVR', S(3, 'b787-9')),
+      route('YYZ', 'YUL', S(6, 'a220-300')), route('YOW', 'YYZ', S(5, 'a220-300')), route('YTZ', 'BOS', S(8, 'dash8-400')),
+      route('YTZ', 'YUL', S(6, 'dash8-400')), { ...route('YYZ', 'CUN', svc(3, 'week', 'a321neo')) },
+    ]);
+    al = { ...al, retime: optimiseRetime(al, db, 7, 2000) };
+    const monday = rotationWeek(7);
+    const insts = new Map(weekInstances(al, db, monday).map((i) => [i.id, i]));
+    const snap = buildRotations(al, db, 7);
+    const off = offsetOnDate('America/Toronto', 2026, 7, 15);
+    const at = (id: string) => {
+      const i = insts.get(id)!;
+      return { ...i, s: (((i.dep + off) % 10080) + 10080) % 10080 };
+    };
+    expect(snap.aircraft.length).toBe(minFleet([...insts.values()].filter((i) => i.leg.aircraft)));
+    const ids = snap.aircraft.flatMap((a) => a.legs);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.length).toBe([...insts.values()].length);
+    for (const a of snap.aircraft) {
+      expect(a.prev).toBeDefined();
+      const p = at(a.prev!);
+      const chain = [{ ...p, s: p.s >= at(a.legs[0]).s ? p.s - 10080 : p.s }, ...a.legs.map(at)];
+      for (let k = 1; k < chain.length; k++) {
+        const x = chain[k - 1];
+        const y = chain[k];
+        expect(y.leg.from).toBe(x.leg.to);
+        expect(y.s).toBeGreaterThanOrEqual(x.s + x.leg.block + minTurn(a.type));
+      }
+    }
+  });
+});
+
+describe('adjustment window', () => {
+  it('Update moves times no further than the box allows, and not at all at 0', async () => {
+    const { optimiseRetime, rotationSignature: sig } = await import('./rotations');
+    const S = (count: number, ac: string) => svc(count, 'day', ac);
+    const al = airline([route('YYZ', 'YUL', S(8, 'a220-300')), route('YYZ', 'YOW', S(6, 'a220-300')), route('YYZ', 'LGA', S(5, 'a220-300'))]);
+    expect(optimiseRetime({ ...al, retimeWindow: 0 }, db, 7, 500)).toEqual({});
+    const rt = optimiseRetime({ ...al, retimeWindow: 20 }, db, 7, 1000);
+    for (const runs of Object.values(rt)) for (const v of Object.values(runs)) for (const d of Object.values(v)) expect(Math.abs(d as number)).toBeLessThanOrEqual(20);
+    // changing the box marks rotations out of date
+    expect(sig({ ...al, retimeWindow: 20 })).not.toBe(sig(al));
   });
 });
 

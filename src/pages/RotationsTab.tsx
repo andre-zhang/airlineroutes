@@ -4,7 +4,7 @@ import { aircraftLabel } from '../lib/aircraft';
 import { MONTHS } from '../lib/schedule';
 import { addDays, DAYS, hhmm, mod, offsetOnDate, type YMD } from '../lib/time';
 import { airlineCode, arrivalLocal, homeZone } from '../lib/timetable';
-import { peakMonth, rotationSignature, rotationWeek, weekInstances } from '../lib/rotations';
+import { MAX_WINDOW, peakMonth, retimeWindow, rotationSignature, rotationWeek, weekInstances } from '../lib/rotations';
 import type { Airline, RotationAircraft } from '../lib/types';
 import type { Update } from './AirlinePage';
 import { linkHandler, navigate } from '../router';
@@ -24,6 +24,7 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
   const [busy, setBusy] = useState(false);
   const [scale, setScale] = useState<number>(() => (isMobile() ? 0 : -1)); // -1 week, 0-6 a single day (phones start on a day)
   const [open, setOpen] = useState<string | null>(null);
+  const [windowText, setWindowText] = useState(() => String(retimeWindow(airline)));
   const stale = !!snap && (snap.signature !== rotationSignature(airline) || snap.month !== month);
   const home = homeZone(airline, db);
 
@@ -90,6 +91,27 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
             </option>
           ))}
         </select>
+        <label className="retime-window" title="How far Update may move generated departure and return times to need fewer aircraft. Times you set by hand never move.">
+          Adjust times ±
+          <input
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={MAX_WINDOW}
+            step={5}
+            value={windowText}
+            disabled={busy}
+            onChange={(e) => {
+              setWindowText(e.target.value);
+              const v = Number(e.target.value);
+              if (e.target.value !== '' && Number.isFinite(v)) {
+                update((a) => ({ ...a, retimeWindow: Math.max(0, Math.min(MAX_WINDOW, Math.round(v))) }));
+              }
+            }}
+            onBlur={() => setWindowText(String(retimeWindow(airline)))}
+          />
+          min
+        </label>
         <button className="primary" onClick={run} disabled={busy || !airline.routes.length}>
           {busy ? 'Optimising…' : 'Update'}
         </button>
@@ -221,6 +243,7 @@ function Gantt({
       {aircraft.map((ac, idx) => {
         const prev = aircraft[idx - 1];
         const legs = ac.legs.map((id) => insts.get(id)).filter((x): x is Inst => !!x);
+        const prevOf = (x: RotationAircraft) => (x.prev ? insts.get(x.prev) : undefined);
         return (
           <Fragment key={ac.tail}>
             {prev?.type !== ac.type && <div className="g-type">{aircraftLabel(ac.type)}</div>}
@@ -233,28 +256,29 @@ function Gantt({
                 {ticks.map((t) => (
                   <i key={t.at} className="g-tick" style={{ left: pct(t.at) }} />
                 ))}
-                {legs.flatMap((inst) => {
+                {[...(prevOf(ac) ? [{ inst: prevOf(ac)!, wrap: true }] : []), ...legs.map((inst) => ({ inst, wrap: false }))].map(({ inst, wrap }) => {
                   const start = mod(inst.dep + off, WEEK);
                   const title = `${code}${inst.leg.num} ${inst.leg.from}→${inst.leg.to} ${DAYS[Math.floor(start / 1440)]} ${hhmm(start)}–${hhmm(start + inst.leg.block)}`;
-                  const out = [];
-                  for (const s of [start - WEEK, start, start + WEEK]) {
-                    const a = Math.max(s, rs);
-                    const b = Math.min(s + inst.leg.block, re);
-                    if (b <= a) continue;
-                    out.push(
-                      <button
-                        key={`${inst.id}-${s}`}
-                        className="g-bar"
-                        title={title}
-                        aria-label={title}
-                        style={{ left: pct(a), width: `${((b - a) / span) * 100}%` }}
-                        onClick={() => navigate(`/${airline.slug}/flight/${inst.leg.num}`)}
-                      >
+                  // Its own flights run inside the week; the one it is on as the week starts
+                  // began last week. Anything past the end is next week's (another aircraft's) turn.
+                  const s0 = wrap ? start - WEEK : start;
+                  const a = Math.max(s0, rs);
+                  const b = Math.min(s0 + inst.leg.block, re);
+                  if (b <= a) return null;
+                  return (
+                    <button
+                      key={`${inst.id}-${wrap}`}
+                      className="g-bar"
+                      title={title}
+                      aria-label={title}
+                      style={{ left: pct(a), width: `${((b - a) / span) * 100}%` }}
+                      onClick={() => navigate(`/${airline.slug}/flight/${inst.leg.num}`)}
+                    >
+                      <span>
                         {inst.leg.from}→{inst.leg.to}
-                      </button>,
-                    );
-                  }
-                  return out;
+                      </span>
+                    </button>
+                  );
                 })}
               </div>
             </div>

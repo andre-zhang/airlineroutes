@@ -55,6 +55,8 @@ export interface Airline {
   rotations?: RotationSnapshot;
   /** Optimiser shifts to generated times, minutes: retime[routeId][`${svcKey}|${run}`]. */
   retime?: Retime;
+  /** How far Update may move generated departure times, either way, in minutes (default 60). */
+  retimeWindow?: number;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -73,6 +75,8 @@ export interface RotationAircraft {
   type: string;
   /** Leg ids `${flightNumber}@${weekday}` in time order over the week. */
   legs: string[];
+  /** The flight it is on (or turning round from) as the week starts, if not one of its own. */
+  prev?: string;
   blockMinutes: number;
 }
 
