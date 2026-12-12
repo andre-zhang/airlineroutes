@@ -39,7 +39,7 @@ The API runs as a serverless function (`api/index.js`), and `vercel.json` routes
 
 ## Schedules
 
-- Each flight on a route is a round trip: an outbound departure from the route's origin and a return after the turnaround (or the next morning if that would be in the middle of the night).
+- Each flight on a route is a round trip: an outbound departure from the route's origin and a return after the turnaround (or the next morning if that would be in the middle of the night). On short routes flown several times a day, if nothing would leave the far end before 08:30, the day's last flight stays overnight there and flies back first thing. Timetables count return times from the outbound's day: 07:20⁺¹ is the next morning, and an arrival marked ⁺¹ or ⁻¹ lands the day after or before.
 - Departure times are generated (`src/lib/timetable.ts`): each time is scored by how popular its local departure hour and local arrival hour are, with a bonus for overnight long-haul (evening out, morning in) and small per-airport "banks". Times are drawn from that score with a seeded random number, and times already used on the route push later ones away, so they're plausible and spread out but not even. The same routes always give the same times.
 - Times show only when you open a route (Routes tab panel, Network view, flight pages) and can be edited there; edited times are bold, Reset goes back to generated ones.
 - Flight numbers: long haul from 1, medium from 301, short from 601, regional from 1001; odd outbound, even return. They follow route order, so deleting a route renumbers later ones.
