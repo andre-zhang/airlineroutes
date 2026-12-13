@@ -6,6 +6,7 @@ import type { Airline, Route } from '../lib/types';
 import type { Update } from './AirlinePage';
 import { linkHandler, navigate } from '../router';
 import { AirportLink } from '../components/AirportLink';
+import { useSort } from '../lib/useSort';
 
 export function AirportsTab({ airline, db, update, code }: { airline: Airline; db: AirportDb; update: Update; code?: string }) {
   const served = useMemo(() => {
@@ -28,6 +29,13 @@ function AirportList({ airline, db, served }: { airline: Airline; db: AirportDb;
       return !t || `${a.iata} ${a.name} ${a.city} ${a.countryName}`.toLowerCase().includes(t);
     })
     .sort((a, b) => (served.get(b.iata)!.length - served.get(a.iata)!.length) || a.iata.localeCompare(b.iata));
+  const apSort = useSort(rows, {
+    code: (a) => a.iata,
+    display: (a) => a.city || a.name,
+    airport: (a) => a.name,
+    country: (a) => a.countryName,
+    routes: (a) => served.get(a.iata)!.length,
+  });
   return (
     <div className="page airports-page">
       <div className="table-head">
@@ -37,15 +45,15 @@ function AirportList({ airline, db, served }: { airline: Airline; db: AirportDb;
         <table className="list airports">
           <thead>
             <tr>
-              <th>Code</th>
-              <th>Display name</th>
-              <th className="m-hide">Airport</th>
-              <th className="m-hide">Country</th>
-              <th className="num m-hide">Routes</th>
+              {apSort.th('code', 'Code')}
+              {apSort.th('display', 'Display name')}
+              {apSort.th('airport', 'Airport', 'm-hide')}
+              {apSort.th('country', 'Country', 'm-hide')}
+              {apSort.th('routes', 'Routes', 'num m-hide')}
             </tr>
           </thead>
           <tbody>
-            {rows.map((a) => {
+            {apSort.sorted.map((a) => {
               const to = `/${airline.slug}/airports/${a.iata}`;
               return (
                 <tr key={a.iata} className="click-row" onClick={() => navigate(to)}>
@@ -89,6 +97,13 @@ function AirportPage({ airline, db, update, code, routes }: { airline: Airline; 
     const oy = y.from === code ? y.to : y.from;
     return ox.localeCompare(oy);
   });
+  const other = (r: Route) => (r.from === code ? r.to : r.from);
+  const rSort = useSort(sorted, {
+    route: (r) => `${r.from}${r.to}`,
+    other: (r) => db.byCode.get(other(r))?.city || other(r),
+    weekly: (r) => weeklyFlights(r.base),
+    aircraft: (r) => aircraftMix(r.base).map((m) => aircraftLabel(m.id)).join(', '),
+  });
 
   return (
     <div className="page airport-page">
@@ -121,16 +136,15 @@ function AirportPage({ airline, db, update, code, routes }: { airline: Airline; 
           <table className="list">
             <thead>
               <tr>
-                <th>Route</th>
-                <th>To / from</th>
-                <th className="num m-hide">Flights/wk</th>
-                <th className="m-hide">Aircraft</th>
+                {rSort.th('route', 'Route')}
+                {rSort.th('other', 'To / from')}
+                {rSort.th('weekly', 'Flights/wk', 'num m-hide')}
+                {rSort.th('aircraft', 'Aircraft', 'm-hide')}
               </tr>
             </thead>
             <tbody>
-              {sorted.map((r) => {
-                const other = r.from === code ? r.to : r.from;
-                const o = db.byCode.get(other);
+              {rSort.sorted.map((r) => {
+                const o = db.byCode.get(other(r));
                 const edit = `${base}?route=${r.id}`;
                 return (
                   <tr key={r.id} className="click-row" onClick={() => navigate(edit)}>
@@ -140,8 +154,8 @@ function AirportPage({ airline, db, update, code, routes }: { airline: Airline; 
                       </a>
                     </td>
                     <td>
-                      <AirportLink slug={airline.slug} code={other}>
-                        {o?.city || o?.name || other}
+                      <AirportLink slug={airline.slug} code={other(r)}>
+                        {o?.city || o?.name || other(r)}
                       </AirportLink>
                     </td>
                     <td className="num m-hide">{weeklyFlights(r.base)}</td>

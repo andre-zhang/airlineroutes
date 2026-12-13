@@ -7,6 +7,7 @@ import type { Update } from './AirlinePage';
 import { RouteMap } from '../components/RouteMap';
 import { EMPTY_FILTERS, FilterFields, filterCount, matchesFilters, type Filters } from '../components/RouteFilters';
 import { CABIN_LABEL } from '../lib/cabins';
+import { sortRows } from '../lib/useSort';
 import { useRowLimit } from '../components/useRowLimit';
 import { AirportInput, type AirportInputHandle } from '../components/AirportInput';
 import { AircraftSelect, FrequencyInput, ServiceEditor } from '../components/ServiceEditor';
@@ -28,7 +29,7 @@ function cachedStats(r: Route, db: AirportDb): RouteStats | null {
   return statsCache.get(r)!;
 }
 
-type SortKey = 'added' | 'route' | 'distance' | 'weekly';
+type SortKey = 'added' | 'route' | 'cities' | 'distance' | 'block' | 'weekly' | 'aircraft' | 'seasonal';
 
 const PANEL_KEY = 'airlineroutes:panelWidth';
 const MIN_PANEL = 320;
@@ -117,15 +118,15 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
       switch (sort.key) {
         case 'added': return i;
         case 'route': return `${r.from}${r.to}`;
+        case 'cities': return `${db.byCode.get(r.from)?.city || ''} ${db.byCode.get(r.to)?.city || ''}`;
         case 'distance': return stats.get(r.id)?.km ?? 0;
+        case 'block': return stats.get(r.id)?.minutes ?? 0;
         case 'weekly': return weeklyFlights(r.base);
+        case 'aircraft': return aircraftMix(r.base).map((m) => aircraftLabel(m.id)).join(', ');
+        case 'seasonal': return r.supplements.reduce((n, s) => n + weeklyFlights(s), 0) || '';
       }
     };
-    return list.sort((x, y) => {
-      const a = val(x);
-      const b = val(y);
-      return (a < b ? -1 : a > b ? 1 : 0) * sort.dir;
-    });
+    return sortRows(list, val, sort.dir);
   }, [airline, filter, f, nFilters, focus, sort, stats, db]);
 
   const selIndex = selectedId ? rows.findIndex(({ r }) => r.id === selectedId) + 1 : 0;
@@ -176,10 +177,11 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
   const sortHeader = (key: SortKey, label: string, cls = '') => (
     <th
       className={`sortable ${cls}`}
+      aria-sort={sort.key === key ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}
       onClick={() => setSort((s) => ({ key, dir: s.key === key ? (-s.dir as 1 | -1) : key === 'added' ? -1 : 1 }))}
     >
       {label}
-      {sort.key === key ? (sort.dir === 1 ? ' ↑' : ' ↓') : ''}
+      <span className="sort-ind" aria-hidden>{sort.key === key ? (sort.dir === 1 ? ' ↑' : ' ↓') : ''}</span>
     </th>
   );
 
@@ -288,12 +290,12 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
                     />
                   </th>
                   {sortHeader('route', 'Route')}
-                  <th className="m-hide">Cities</th>
+                  {sortHeader('cities', 'Cities', 'm-hide')}
                   {sortHeader('distance', 'Distance', 'num m-hide')}
-                  <th className="num m-hide">Block</th>
+                  {sortHeader('block', 'Block', 'num m-hide')}
                   {sortHeader('weekly', 'Each way')}
-                  <th>Aircraft</th>
-                  <th className="m-hide">Seasonal</th>
+                  {sortHeader('aircraft', 'Aircraft')}
+                  {sortHeader('seasonal', 'Seasonal', 'm-hide')}
                   {sortHeader('added', '#', 'num m-hide')}
                 </tr>
               </thead>

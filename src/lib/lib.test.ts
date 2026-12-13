@@ -189,3 +189,15 @@ describe('two-way routes', () => {
     expect(dedupeRoutes(routes)).toEqual(routes);
   });
 });
+
+describe('table sorting', () => {
+  it('sorts text naturally, numbers numerically, empties last, and keeps ties in order', async () => {
+    const { sortRows } = await import('./useSort');
+    const rows = [{ k: 'B10', n: 3 }, { k: 'b2', n: undefined }, { k: '', n: 1 }, { k: 'A1', n: 3 }];
+    expect(sortRows(rows, (r) => r.k, 1).map((r) => r.k)).toEqual(['A1', 'b2', 'B10', '']);
+    expect(sortRows(rows, (r) => r.k, -1).map((r) => r.k)).toEqual(['B10', 'b2', 'A1', '']);
+    expect(sortRows(rows, (r) => r.n, 1).map((r) => r.k)).toEqual(['', 'B10', 'A1', 'b2']);
+    expect(sortRows(rows, (r) => r.n, -1).map((r) => r.k)).toEqual(['B10', 'A1', '', 'b2']);
+    expect(rows[0].k).toBe('B10'); // input untouched
+  });
+});

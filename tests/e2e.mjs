@@ -712,6 +712,87 @@ await check('airports: rename, links both ways', async () => {
   await page.waitForURL(`${BASE}/northwind-air/airports/HND`);
 });
 
+await check('tables: every column sorts', async () => {
+  // Every header with a label sorts its table; a second click reverses it; rows unchanged.
+  const sweep = async (url, ready) => {
+    await page.goto(`${BASE}${url}`);
+    await page.locator(ready).first().waitFor();
+    for (const table of await page.locator('table').all()) {
+      const ths = table.locator('thead th');
+      const n = await ths.count();
+      const rows = await table.locator('tbody tr').count();
+      for (let i = 0; i < n; i++) {
+        const th = ths.nth(i);
+        const label = (await th.innerText()).trim();
+        const blank = (await th.getAttribute('class'))?.includes('check') || (!label && !(await th.getAttribute('title')));
+        if (blank) continue;
+        assert.ok((await th.getAttribute('class'))?.includes('sortable'), `${url}: "${label}" is not sortable`);
+        if (!(await th.isVisible())) continue;
+        await th.click();
+        const first = await th.getAttribute('aria-sort');
+        assert.ok(first === 'ascending' || first === 'descending', `${url} ${label}: ${first}`);
+        await th.click();
+        assert.equal(await th.getAttribute('aria-sort'), first === 'ascending' ? 'descending' : 'ascending', `${url} ${label}`);
+        assert.equal(await table.locator('tbody tr').count(), rows, `${url} ${label} rows`);
+      }
+    }
+  };
+  await sweep('/', 'table.list');
+  await sweep('/northwind-air', 'tr.route-row');
+  await sweep('/northwind-air/view', '.view-list tbody tr');
+  await sweep('/northwind-air/fleet', 'table.catalogue');
+  await sweep('/northwind-air/airports', 'table.airports tbody tr');
+  await sweep('/northwind-air/airports/LHR', '.airport-page tbody tr');
+  await sweep('/northwind-air/board/LHR', '.board tbody tr');
+  await sweep('/northwind-air/seasons', '.seasons-table tbody tr');
+  await sweep('/northwind-air/flight/1', '.upcoming tbody tr');
+
+  // Spot-check real orders.
+  const col = (sel, i) => page.locator(`${sel} tbody tr`).evaluateAll((rs, i) => rs.map((r) => r.children[i]?.textContent.trim()), i);
+  await page.goto(`${BASE}/northwind-air/airports`);
+  const routesTh = page.locator('table.airports th', { hasText: 'Routes' });
+  await routesTh.click();
+  await routesTh.click();
+  const counts = (await col('table.airports', 4)).map(Number);
+  assert.deepEqual(counts, [...counts].sort((a, b) => b - a));
+  await page.locator('table.airports th', { hasText: 'Code' }).click();
+  const codes2 = await col('table.airports', 0);
+  assert.deepEqual(codes2, [...codes2].sort());
+  await page.goto(`${BASE}/northwind-air/fleet`);
+  const seatTh = page.locator('table.catalogue th', { hasText: 'Seats' });
+  await seatTh.click();
+  const seats = (await col('table.catalogue', 4)).map(Number);
+  assert.deepEqual(seats, [...seats].sort((a, b) => a - b));
+  await page.goto(`${BASE}/northwind-air/board/LHR`);
+  await page.locator('.board tbody tr').first().waitFor();
+  await page.locator('.board th', { hasText: 'Flight' }).click();
+  await page.locator('.board th', { hasText: 'Flight' }).click();
+  const nums = (await col('.board', 1)).map((t) => Number(t.replace(/\D/g, '')));
+  assert.deepEqual(nums, [...nums].sort((a, b) => b - a));
+  // The route timetable keeps round trips together when sorted.
+  await page.goto(`${BASE}/northwind-air/view`);
+  await page.locator('.view-list tbody tr', { hasText: 'LHR ⇄ JFK' }).click();
+  const tt = page.locator('table.tt');
+  await tt.waitFor();
+  await tt.locator('th', { hasText: 'Flight' }).click();
+  await tt.locator('th', { hasText: 'Flight' }).click();
+  // Trips are sorted within each group (year-round, then each season).
+  const groups = await tt.locator('tbody').evaluateAll((bs) => {
+    const out = [[]];
+    for (const b of bs) {
+      if (b.querySelector('.tt-group')) { if (out[out.length - 1].length) out.push([]); continue; }
+      out[out.length - 1].push([...b.querySelectorAll('td.flt')].map((t) => Number(t.textContent.replace(/\D/g, ''))));
+    }
+    return out;
+  });
+  assert.ok(groups.flat().length >= 2);
+  for (const g of groups) {
+    for (const [o, r] of g) assert.equal(r, o + 1);
+    const outs = g.map((t) => t[0]);
+    assert.deepEqual(outs, [...outs].sort((a, b) => b - a));
+  }
+});
+
 await check('persistence across reload', async () => {
   await page.goto(`${BASE}/northwind-air/view`);
   await page.reload();

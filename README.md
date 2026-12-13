@@ -37,6 +37,7 @@ The API runs as a serverless function (`api/index.js`), and `vercel.json` routes
 - Above the routes table: a text filter (codes, cities, countries, aircraft) and the Filters menu.
 - Batch edit: tick routes in the table; the panel switches to batch actions.
 - Airports tab: every airport you serve, each with a page where you can set its display name (what boards, the map and the rest of the app show, in place of the city; the real airport name, code and location stay) and see the routes serving it. Airport names elsewhere (routes table, network view, boards, flight pages, hubs) link to that page, and its routes link to the editor.
+- Tables: click any column header to sort by it (again to reverse). Text sorts naturally (A2 before A10), empty cells go last, and ties keep the table's own order. The route timetable sorts whole round trips within each season group.
 - Undo/redo: Ctrl+Z / Ctrl+Shift+Z.
 
 ## Schedules

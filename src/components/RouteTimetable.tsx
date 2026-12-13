@@ -1,4 +1,5 @@
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
+import { SortTh, sortRows, type SortState, type SortVal } from '../lib/useSort';
 import type { AirportDb } from '../lib/airports';
 import { aircraftLabel } from '../lib/aircraft';
 import { DAYS, dayShift, mod, todayYmd } from '../lib/time';
@@ -38,7 +39,30 @@ export function RouteTimetable({ airline, db, route, onChange }: { airline: Airl
   const rows = routeLegs(airline, db, route);
   const code = airlineCode(airline);
   const tzOf = (c: string) => db.byCode.get(c)?.tz || 'UTC';
+  // Columns sort whole round trips (by the outbound) within each group.
+  const [sort, setSort] = useState<SortState>(null);
   if (!rows.length) return null;
+  type Trip = (typeof rows)[number];
+  const sortVals: Record<string, (t: Trip) => SortVal> = {
+    flight: (t) => t.out.num,
+    route: (t) => `${t.out.from}${t.out.to}`,
+    dep: (t) => displayMinutes(t.out.dep, tzOf(t.out.from), mode, home.tz, date),
+    arr: (t) => {
+      const a = arrivalLocal(t.out, db, date);
+      return mode === 'home' ? convertMinutes(a, tzOf(t.out.to), home.tz, date) : a;
+    },
+    days: (t) => (7 - t.out.days.length) * 10 + t.out.days[0], // daily first, then by first day
+    aircraft: (t) => aircraftLabel(t.out.aircraft),
+  };
+  const head = (key: string, label: string, className = '') => (
+    <SortTh
+      key={key}
+      label={label}
+      className={className}
+      dir={sort?.key === key ? sort.dir : 0}
+      onClick={() => setSort((s) => ({ key, dir: s?.key === key ? ((-s.dir) as 1 | -1) : 1 }))}
+    />
+  );
 
   const services: Service[] = [route.base, ...route.supplements];
   const showGroups = route.supplements.length > 0;
@@ -117,16 +141,17 @@ export function RouteTimetable({ airline, db, route, onChange }: { airline: Airl
       <table className="tt">
         <thead>
           <tr>
-            <th>Flight</th>
-            <th>Route</th>
-            <th>Dep</th>
-            <th>Arr</th>
-            <th>Days</th>
-            {!onChange && <th className="acft">Aircraft</th>}
+            {head('flight', 'Flight')}
+            {head('route', 'Route')}
+            {head('dep', 'Dep')}
+            {head('arr', 'Arr')}
+            {head('days', 'Days')}
+            {!onChange && head('aircraft', 'Aircraft', 'acft')}
           </tr>
         </thead>
         {services.map((svc, si) => {
-          const list = rows.filter((x) => x.plan.svc === si);
+          const group = rows.filter((x) => x.plan.svc === si);
+          const list = sort ? sortRows(group, sortVals[sort.key], sort.dir) : group;
           const season = si ? airline.seasons.find((s) => s.id === (svc as Supplement).seasonId) : undefined;
           const edited = !!svc.times?.some((t) => t && Object.keys(t).length);
           return (

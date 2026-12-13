@@ -9,6 +9,8 @@ import { airlineCode, arrivalLocal, convertMinutes, homeZone, operatesOn, legByN
 import { rotationSignature, tailFor } from '../lib/rotations';
 import type { Airline } from '../lib/types';
 import { linkHandler } from '../router';
+import { useSort } from '../lib/useSort';
+import type { YMD } from '../lib/time';
 import { cabinOn, cabinText, cabinTotal } from '../lib/cabins';
 import { RouteMap } from '../components/RouteMap';
 import { Clock, TimeToggle, useTimeMode } from '../components/Time';
@@ -132,34 +134,11 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
           </dl>
 
           <h4 className="bar">Next flights</h4>
-          <table className="list upcoming">
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Dep</th>
-                <th>Arr</th>
-                <th>Reg</th>
-              </tr>
-            </thead>
-            <tbody>
-              {upcoming.map((d) => {
-                const arrD = arrivalLocal(leg, db, d);
-                const tail = fresh ? tailFor(fresh, leg.num, weekday(d.y, d.m, d.d)) : undefined;
-                return (
-                  <tr key={ymdString(d)}>
-                    <td>{formatYmd(d)}</td>
-                    <td>
-                      <Clock min={show(leg.dep, a.tz, d)} />
-                    </td>
-                    <td>
-                      <Clock min={show(arrD, b.tz, d)} />
-                    </td>
-                    <td className="mono">{tail || ''}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <Upcoming days={upcoming} row={(d) => {
+            const arrD = arrivalLocal(leg, db, d);
+            const tail = fresh ? tailFor(fresh, leg.num, weekday(d.y, d.m, d.d)) : undefined;
+            return { dep: show(leg.dep, a.tz, d), arr: show(arrD, b.tz, d), tail: tail || '' };
+          }} />
 
           <p>
             <a href={editHref} onClick={linkHandler(editHref)}>
@@ -179,5 +158,41 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
         />
       </div>
     </div>
+  );
+}
+
+function Upcoming({ days, row }: { days: YMD[]; row: (d: YMD) => { dep: number; arr: number; tail: string } }) {
+  const rows = days.map((d) => ({ d, ...row(d) }));
+  const uSort = useSort(rows, {
+    date: (r) => ymdString(r.d),
+    dep: (r) => r.dep,
+    arr: (r) => r.arr,
+    reg: (r) => r.tail,
+  });
+  return (
+    <table className="list upcoming">
+      <thead>
+        <tr>
+          {uSort.th('date', 'Date')}
+          {uSort.th('dep', 'Dep')}
+          {uSort.th('arr', 'Arr')}
+          {uSort.th('reg', 'Reg')}
+        </tr>
+      </thead>
+      <tbody>
+        {uSort.sorted.map((r) => (
+          <tr key={ymdString(r.d)}>
+            <td>{formatYmd(r.d)}</td>
+            <td>
+              <Clock min={r.dep} />
+            </td>
+            <td>
+              <Clock min={r.arr} />
+            </td>
+            <td className="mono">{r.tail}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

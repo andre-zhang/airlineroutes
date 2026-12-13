@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { AirportDb } from '../lib/airports';
 import { aircraftLabel } from '../lib/aircraft';
 import { parseFleetKey } from '../lib/cabins';
+import { useSort } from '../lib/useSort';
 
 const fleetLabel = (key: string) => {
   const { type, kind } = parseFleetKey(key);
@@ -86,6 +87,16 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
   const total = snap?.aircraft.length || 0;
   const spares = (n: number) => Math.ceil(n * 0.1);
   const allBlock = snap?.aircraft.reduce((n, a) => n + a.blockMinutes, 0) || 0;
+  type TypeRow = [string, { n: number; block: number; flights: number; routes: number }];
+  const typeRows = useMemo<TypeRow[]>(() => (view ? [...view.types.entries()] : []), [view]);
+  const tSort = useSort(typeRows, {
+    aircraft: ([k]) => fleetLabel(k),
+    n: ([, t]) => t.n,
+    spares: ([, t]) => t.n + spares(t.n),
+    block: ([, t]) => t.block / t.n,
+    flights: ([, t]) => t.flights,
+    routes: ([, t]) => t.routes / t.n,
+  });
 
   return (
     <div className="page rotations">
@@ -145,16 +156,16 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
           <div className="scroll-x"><table className="list fleet-needed">
             <thead>
               <tr>
-                <th>Aircraft</th>
-                <th className="num">In rotation</th>
-                <th className="num">With spares</th>
-                <th className="num">Block h/day each</th>
-                <th className="num">Flights/wk</th>
-                <th className="num" title="Average number of different routes each aircraft flies in a week">Routes/jet</th>
+                {tSort.th('aircraft', 'Aircraft')}
+                {tSort.th('n', 'In rotation', 'num')}
+                {tSort.th('spares', 'With spares', 'num')}
+                {tSort.th('block', 'Block h/day each', 'num')}
+                {tSort.th('flights', 'Flights/wk', 'num')}
+                {tSort.th('routes', 'Routes/jet', 'num', 'Average number of different routes each aircraft flies in a week')}
               </tr>
             </thead>
             <tbody>
-              {[...view.types.entries()].map(([type, t]) => (
+              {tSort.sorted.map(([type, t]) => (
                 <tr key={type}>
                   <td>{fleetLabel(type)}</td>
                   <td className="num">{t.n}</td>
@@ -303,6 +314,15 @@ function TailLegs({ airline, db, legs, monday }: { airline: Airline; db: Airport
   const [mode] = useTimeMode();
   const home = homeZone(airline, db);
   const code = airlineCode(airline);
+  const local = (i: Inst, min: number, tz: string) => displayMinutes(min, tz, mode, home.tz, addDays(monday, i.day));
+  const lSort = useSort(legs, {
+    day: (i) => i.dep,
+    flight: (i) => i.leg.num,
+    route: (i) => `${i.leg.from}${i.leg.to}`,
+    dep: (i) => local(i, i.leg.dep, db.byCode.get(i.leg.from)!.tz),
+    arr: (i) => local(i, arrivalLocal(i.leg, db, addDays(monday, i.day)), db.byCode.get(i.leg.to)!.tz),
+    block: (i) => i.leg.block,
+  });
   return (
     <div className="tail-legs">
       <div className="tt-tools">
@@ -311,16 +331,16 @@ function TailLegs({ airline, db, legs, monday }: { airline: Airline; db: Airport
       <div className="scroll-x"><table className="list">
         <thead>
           <tr>
-            <th>Day</th>
-            <th>Flight</th>
-            <th>Route</th>
-            <th>Dep</th>
-            <th>Arr</th>
-            <th className="num">Block</th>
+            {lSort.th('day', 'Day')}
+            {lSort.th('flight', 'Flight')}
+            {lSort.th('route', 'Route')}
+            {lSort.th('dep', 'Dep')}
+            {lSort.th('arr', 'Arr')}
+            {lSort.th('block', 'Block', 'num')}
           </tr>
         </thead>
         <tbody>
-          {legs.map((i) => {
+          {lSort.sorted.map((i) => {
             const date = addDays(monday, i.day);
             const a = db.byCode.get(i.leg.from)!;
             const b = db.byCode.get(i.leg.to)!;

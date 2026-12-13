@@ -4,6 +4,7 @@ import { clearAircraft, countAircraftUse } from '../lib/schedule';
 import type { Airline, Cabin, CabinKind } from '../lib/types';
 import { CABIN_LABEL, cabinTotal } from '../lib/cabins';
 import type { Update } from './AirlinePage';
+import { useSort } from '../lib/useSort';
 
 export function FleetTab({ airline, update }: { airline: Airline; update: Update }) {
   const [q, setQ] = useState('');
@@ -33,6 +34,34 @@ export function FleetTab({ airline, update }: { airline: Airline; update: Update
   };
 
   const fleet = AIRCRAFT.filter((a) => inFleet.has(a.id));
+  const fleetSort = useSort(fleet, {
+    aircraft: (a) => `${a.manufacturer} ${a.model}`,
+    icao: (a) => a.icao,
+    seats: (a) => a.seats,
+    range: (a) => a.rangeKm,
+    runs: (a) => usage.get(a.id) || 0,
+  });
+  // Cabins: rows come in pairs (regular, premium) per type; numbers sort by the regular layout.
+  const lay = (id: string, kind: CabinKind) => airline.cabins?.[id]?.[kind];
+  const cabinSort = useSort(fleet, {
+    aircraft: (a) => aircraftLabel(a.id),
+    layout: (a) => (lay(a.id, 'premium') ? 1 : 0),
+    j: (a) => lay(a.id, 'regular')?.j || lay(a.id, 'premium')?.j || 0,
+    w: (a) => lay(a.id, 'regular')?.w || lay(a.id, 'premium')?.w || 0,
+    y: (a) => lay(a.id, 'regular')?.y || lay(a.id, 'premium')?.y || 0,
+    total: (a) => { const r = lay(a.id, 'regular'); return r ? cabinTotal(r) : a.seats; },
+  });
+  const premiumFirst = cabinSort.sort?.key === 'layout' && cabinSort.sort.dir === -1;
+  const catSort = useSort(list, {
+    maker: (a) => a.manufacturer,
+    model: (a) => a.model,
+    icao: (a) => a.icao,
+    type: (a) => a.category,
+    seats: (a) => a.seats,
+    range: (a) => a.rangeKm,
+    cruise: (a) => a.cruiseKmh,
+    added: (a) => (inFleet.has(a.id) ? 1 : 0),
+  });
 
   const setSeats = (id: string, kind: CabinKind, k: keyof Cabin, v: string) =>
     update((x) => {
@@ -56,16 +85,16 @@ export function FleetTab({ airline, update }: { airline: Airline; update: Update
           <div className="scroll-x"><table className="list">
             <thead>
               <tr>
-                <th>Aircraft</th>
-                <th>ICAO</th>
-                <th className="num">Seats</th>
-                <th className="num">Range</th>
-                <th className="num">Runs assigned</th>
+                {fleetSort.th('aircraft', 'Aircraft')}
+                {fleetSort.th('icao', 'ICAO')}
+                {fleetSort.th('seats', 'Seats', 'num')}
+                {fleetSort.th('range', 'Range', 'num')}
+                {fleetSort.th('runs', 'Runs assigned', 'num')}
                 <th />
               </tr>
             </thead>
             <tbody>
-              {fleet.map((a) => (
+              {fleetSort.sorted.map((a) => (
                 <tr key={a.id}>
                   <td>
                     {a.manufacturer} {a.model}
@@ -93,22 +122,22 @@ export function FleetTab({ airline, update }: { airline: Airline; update: Update
             <table className="list cabins">
               <thead>
                 <tr>
-                  <th>Aircraft</th>
-                  <th>Layout</th>
-                  <th className="num" title="Business">J</th>
-                  <th className="num" title="Premium economy">W</th>
-                  <th className="num" title="Economy">Y</th>
-                  <th className="num">Total</th>
+                  {cabinSort.th('aircraft', 'Aircraft')}
+                  {cabinSort.th('layout', 'Layout', '', 'Premium-heavy layouts first or last')}
+                  {cabinSort.th('j', 'J', 'num', 'Business')}
+                  {cabinSort.th('w', 'W', 'num', 'Premium economy')}
+                  {cabinSort.th('y', 'Y', 'num', 'Economy')}
+                  {cabinSort.th('total', 'Total', 'num')}
                 </tr>
               </thead>
               <tbody>
-                {fleet.flatMap((a) =>
-                  (['regular', 'premium'] as CabinKind[]).map((kind) => {
+                {cabinSort.sorted.flatMap((a) =>
+                  (premiumFirst ? (['premium', 'regular'] as CabinKind[]) : (['regular', 'premium'] as CabinKind[])).map((kind, k) => {
                     const c = airline.cabins?.[a.id]?.[kind];
                     const n = c ? cabinTotal(c) : 0;
                     return (
                       <tr key={`${a.id}-${kind}`} className={kind === 'premium' ? 'cabin-premium' : ''}>
-                        <td className="strong">{kind === 'regular' ? aircraftLabel(a.id) : ''}</td>
+                        <td className="strong">{k === 0 ? aircraftLabel(a.id) : ''}</td>
                         <td className="muted">{kind === 'regular' ? 'Regular' : 'Premium'}</td>
                         {(['j', 'w', 'y'] as const).map((k) => (
                           <td key={k} className="num">
@@ -149,18 +178,18 @@ export function FleetTab({ airline, update }: { airline: Airline; update: Update
         <div className="scroll-x"><table className="list catalogue">
           <thead>
             <tr>
-              <th>Manufacturer</th>
-              <th>Model</th>
-              <th>ICAO</th>
-              <th>Type</th>
-              <th className="num">Seats</th>
-              <th className="num">Range</th>
-              <th className="num">Cruise</th>
-              <th />
+              {catSort.th('maker', 'Manufacturer')}
+              {catSort.th('model', 'Model')}
+              {catSort.th('icao', 'ICAO')}
+              {catSort.th('type', 'Type')}
+              {catSort.th('seats', 'Seats', 'num')}
+              {catSort.th('range', 'Range', 'num')}
+              {catSort.th('cruise', 'Cruise', 'num')}
+              {catSort.th('added', '', '', 'In fleet first or last')}
             </tr>
           </thead>
           <tbody>
-            {list.map((a) => (
+            {catSort.sorted.map((a) => (
               <tr key={a.id} className={inFleet.has(a.id) ? 'in-fleet' : ''}>
                 <td>{a.manufacturer}</td>
                 <td>{a.model}</td>

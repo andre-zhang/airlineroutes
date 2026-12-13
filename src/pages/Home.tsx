@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import type { AirlineSummary } from '../lib/types';
 import { linkHandler, navigate } from '../router';
+import { useSort } from '../lib/useSort';
+
+const NONE: AirlineSummary[] = [];
 
 export function slugify(text: string): string {
   return text
@@ -21,6 +24,12 @@ export function Home() {
   const [slugTouched, setSlugTouched] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const homeSort = useSort(list ?? NONE, {
+    name: (a) => a.name,
+    slug: (a) => a.slug,
+    routes: (a) => a.routes,
+    updated: (a) => (a.updatedAt ? Date.parse(a.updatedAt) : undefined),
+  });
 
   useEffect(() => {
     document.title = 'Airline Routes';
@@ -85,14 +94,14 @@ export function Home() {
         <table className="list">
           <thead>
             <tr>
-              <th>Name</th>
-              <th className="m-hide">Slug</th>
-              <th className="num">Routes</th>
-              <th className="m-hide">Updated</th>
+              {homeSort.th('name', 'Name')}
+              {homeSort.th('slug', 'Slug', 'm-hide')}
+              {homeSort.th('routes', 'Routes', 'num')}
+              {homeSort.th('updated', 'Updated', 'm-hide')}
             </tr>
           </thead>
           <tbody>
-            {list.map((a) => (
+            {homeSort.sorted.map((a) => (
               <tr key={a.slug}>
                 <td>
                   <span className="swatch" style={{ background: a.color }} />

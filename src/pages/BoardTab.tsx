@@ -9,6 +9,7 @@ import { rotationSignature, tailFor } from '../lib/rotations';
 import type { Airline } from '../lib/types';
 import { linkHandler, navigate } from '../router';
 import { Clock, TimeToggle, useTimeMode } from '../components/Time';
+import { useSort } from '../lib/useSort';
 
 
 export function BoardTab({ airline, db, airport }: { airline: Airline; db: AirportDb; airport?: string }) {
@@ -35,6 +36,17 @@ export function BoardTab({ airline, db, airport }: { airline: Airline; db: Airpo
   const rows = useMemo(() => (code ? boardRows(airline, db, code, date, kind) : []), [airline, db, code, dateStr, kind]); // eslint-disable-line react-hooks/exhaustive-deps
   const gates = useMemo(() => (code ? gatePlan(airline, db, code, date) : new Map<string, string>()), [airline, db, code, dateStr]); // eslint-disable-line react-hooks/exhaustive-deps
   const fresh = airline.rotations && airline.rotations.signature === rotationSignature(airline) ? airline.rotations : undefined;
+  type Row = (typeof rows)[number];
+  const gateOf = (r: Row) => gates.get(`${kind}|${r.leg.num}|${ymdString(r.depDate)}`) || '';
+  const bSort = useSort(rows, {
+    time: (r) => r.time,
+    flight: (r) => r.leg.num,
+    city: (r) => db.byCode.get(r.other)?.city || r.other,
+    aircraft: (r) => aircraftLabel(r.leg.aircraft),
+    reg: (r) => (fresh ? tailFor(fresh, r.leg.num, weekday(r.depDate.y, r.depDate.m, r.depDate.d)) : '') || '',
+    gate: gateOf,
+    status: (r) => r.time, // status follows the clock
+  });
 
   if (!code || !ap) return <div className="page muted">No routes.</div>;
 
@@ -94,18 +106,19 @@ export function BoardTab({ airline, db, airport }: { airline: Airline; db: Airpo
           <table>
             <thead>
               <tr>
-                <th className="b-time">Time</th>
-                <th className="b-flt">Flight</th>
-                <th className="b-city">{kind === 'dep' ? 'To' : 'From'}</th>
-                <th className="m-hide">Aircraft</th>
-                {fresh && <th className="m-hide">Reg</th>}
-                <th className="b-gate">Gate</th>
-                <th className="b-status">Status</th>
+                {bSort.th('time', 'Time', 'b-time')}
+                {bSort.th('flight', 'Flight', 'b-flt')}
+                {bSort.th('city', kind === 'dep' ? 'To' : 'From', 'b-city')}
+                {bSort.th('aircraft', 'Aircraft', 'm-hide')}
+                {fresh && bSort.th('reg', 'Reg', 'm-hide')}
+                {bSort.th('gate', 'Gate', 'b-gate')}
+                {bSort.th('status', 'Status', 'b-status')}
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ leg, depDate, time, other }) => {
-                const gate = gates.get(`${kind}|${leg.num}|${ymdString(depDate)}`) || '';
+              {bSort.sorted.map((r) => {
+                const { leg, depDate, time, other } = r;
+                const gate = gateOf(r);
                 const o = db.byCode.get(other);
                 const href = `/${airline.slug}/flight/${leg.num}`;
                 return (

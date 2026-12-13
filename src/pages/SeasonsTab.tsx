@@ -1,6 +1,7 @@
 import { countSeasonUse, formatMonths, MONTHS, uid } from '../lib/schedule';
 import type { Airline, Season } from '../lib/types';
 import type { Update } from './AirlinePage';
+import { useSort } from '../lib/useSort';
 
 export function SeasonsTab({ airline, update }: { airline: Airline; update: Update }) {
   const set = (id: string, fn: (s: Season) => Season) =>
@@ -16,25 +17,29 @@ export function SeasonsTab({ airline, update }: { airline: Airline; update: Upda
     }));
   };
 
+  const cols: Record<string, (s: Season) => string | number> = {
+    name: (s) => s.name,
+    period: (s) => s.months[0] ?? 99,
+    used: (s) => countSeasonUse(airline, s.id),
+  };
+  MONTHS.forEach((m, i) => (cols[m] = (s) => (s.months.includes(i + 1) ? 0 : 1))); // in season first
+  const sSort = useSort(airline.seasons, cols);
+
   return (
     <div className="page seasons">
       <h2>Seasons</h2>
       <div className="scroll-x"><table className="list seasons-table">
         <thead>
           <tr>
-            <th>Name</th>
-            {MONTHS.map((m) => (
-              <th key={m} className="month">
-                {m}
-              </th>
-            ))}
-            <th>Period</th>
-            <th className="num">Used</th>
+            {sSort.th('name', 'Name')}
+            {MONTHS.map((m) => sSort.th(m, m, 'month'))}
+            {sSort.th('period', 'Period')}
+            {sSort.th('used', 'Used', 'num')}
             <th />
           </tr>
         </thead>
         <tbody>
-          {airline.seasons.map((s) => (
+          {sSort.sorted.map((s) => (
             <tr key={s.id}>
               <td>
                 <input

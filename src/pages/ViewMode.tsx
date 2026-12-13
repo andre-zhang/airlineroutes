@@ -1,4 +1,5 @@
 import { Fragment, lazy, Suspense, useMemo, useState } from 'react';
+import { useSort } from '../lib/useSort';
 import { AirportLink } from '../components/AirportLink';
 const RouteTimetable = lazy(() => import('../components/RouteTimetable').then((m) => ({ default: m.RouteTimetable })));
 import type { AirportDb } from '../lib/airports';
@@ -44,8 +45,20 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
         .sort((a, b) => a.route.from.localeCompare(b.route.from) || a.route.to.localeCompare(b.route.to)),
     [shown, focus],
   );
-  const selIndex = selectedId ? listRows.findIndex(({ route }) => route.id === selectedId) + 1 : 0;
-  const rowLimit = useRowLimit(listRows.length, `${JSON.stringify(f)}|${focus}`, selIndex);
+  type Row = (typeof listRows)[number];
+  const mixOf = (r: Row) => aircraftMix({ count: 0, per: 'day', runs: r.services.flatMap((s) => s.runs) });
+  const vSort = useSort(listRows, {
+    route: (r) => `${r.route.from}${r.route.to}`,
+    cities: (r) => `${db.byCode.get(r.route.from)?.city || ''} ${db.byCode.get(r.route.to)?.city || ''}`,
+    distance: (r) => r.stats.km,
+    block: (r) => blockMinutes(r.stats.km, aircraftById(mixOf(r)[0]?.id)?.cruiseKmh),
+    weekly: (r) => r.services.reduce((n, s) => n + weeklyFlights(s), 0),
+    aircraft: (r) => mixOf(r).map((m) => aircraftLabel(m.id)).join(', '),
+    seats: (r) => r.services.reduce((n, s) => n + weeklySeats(s, airline, r.route), 0),
+  });
+  const sortedRows = vSort.sorted;
+  const selIndex = selectedId ? sortedRows.findIndex(({ route }) => route.id === selectedId) + 1 : 0;
+  const rowLimit = useRowLimit(listRows.length, `${JSON.stringify(f)}|${focus}|${vSort.sort?.key}|${vSort.sort?.dir}`, selIndex);
 
   const fitKey = `${f.origins.join()}|${f.dests.join()}|${f.countries.join()}|${f.aircraft.join()}|${f.hauls.join()}|${f.minDist}|${f.maxDist}`;
 
@@ -117,7 +130,7 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
             <p className="muted empty">{airline.routes.length ? 'No routes match.' : 'No routes yet.'}</p>
           ) : mobile ? (
             <ul className="m-routes">
-              {listRows.slice(0, rowLimit.shown).map(({ route, stats, services }) => {
+              {sortedRows.slice(0, rowLimit.shown).map(({ route, stats, services }) => {
                 const mix = aircraftMix({ count: 0, per: 'day', runs: services.flatMap((s) => s.runs) });
                 const a = db.byCode.get(route.from);
                 const b = db.byCode.get(route.to);
@@ -177,17 +190,17 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
             <table className="routes">
               <thead>
                 <tr>
-                  <th>Route</th>
-                  <th>Cities</th>
-                  <th className="num">Distance</th>
-                  <th className="num">Block</th>
-                  <th className="num">Flights/wk each way</th>
-                  <th>Aircraft</th>
-                  <th className="num">Seats/wk each way</th>
+                  {vSort.th('route', 'Route')}
+                  {vSort.th('cities', 'Cities')}
+                  {vSort.th('distance', 'Distance', 'num')}
+                  {vSort.th('block', 'Block', 'num')}
+                  {vSort.th('weekly', 'Flights/wk each way', 'num')}
+                  {vSort.th('aircraft', 'Aircraft')}
+                  {vSort.th('seats', 'Seats/wk each way', 'num')}
                 </tr>
               </thead>
               <tbody>
-                {listRows.slice(0, rowLimit.shown).map(({ route, stats, services }) => {
+                {sortedRows.slice(0, rowLimit.shown).map(({ route, stats, services }) => {
                     const mix = aircraftMix({ count: 0, per: 'day', runs: services.flatMap((s) => s.runs) });
                     const a = db.byCode.get(route.from);
                     const b = db.byCode.get(route.to);
