@@ -1,44 +1,14 @@
 import { useMemo, useState } from 'react';
 import type { AirportDb } from '../lib/airports';
 import { aircraftLabel } from '../lib/aircraft';
-import { addDays, DAYS, MONTHS_SHORT, nowIn, parseYmd, weekday, ymdString, type YMD } from '../lib/time';
-import { airlineCode, arrivalLocal, convertMinutes, gateFor, homeZone, operatesOn, timetable, type Leg } from '../lib/timetable';
+import { DAYS, MONTHS_SHORT, nowIn, parseYmd, weekday, ymdString } from '../lib/time';
+import { airlineCode, convertMinutes, homeZone } from '../lib/timetable';
+import { boardRows, gatePlan, type Kind } from '../lib/gates';
 import { rotationSignature, tailFor } from '../lib/rotations';
 import type { Airline } from '../lib/types';
 import { linkHandler, navigate } from '../router';
 import { Clock, TimeToggle, useTimeMode } from '../components/Time';
 
-type Kind = 'dep' | 'arr';
-
-interface Row {
-  leg: Leg;
-  depDate: YMD;
-  /** Local minutes at the board's airport on the board's date. */
-  time: number;
-  other: string;
-}
-
-export function boardRows(airline: Airline, db: AirportDb, airport: string, date: YMD, kind: Kind): Row[] {
-  const tt = timetable(airline, db);
-  const rows: Row[] = [];
-  for (const leg of tt.legs) {
-    if (kind === 'dep') {
-      if (leg.from !== airport || !operatesOn(leg, date, airline.seasons)) continue;
-      rows.push({ leg, depDate: date, time: leg.dep, other: leg.to });
-    } else {
-      if (leg.to !== airport) continue;
-      // Arrivals today may have left up to two days earlier (or the next day, crossing the date line).
-      for (const k of [-1, 0, 1, 2]) {
-        const depDate = addDays(date, -k);
-        if (!operatesOn(leg, depDate, airline.seasons)) continue;
-        const arr = arrivalLocal(leg, db, depDate);
-        if (Math.floor(arr / 1440) !== k) continue;
-        rows.push({ leg, depDate, time: arr - k * 1440, other: leg.from });
-      }
-    }
-  }
-  return rows.sort((a, b) => a.time - b.time || a.leg.num - b.leg.num);
-}
 
 export function BoardTab({ airline, db, airport }: { airline: Airline; db: AirportDb; airport?: string }) {
   const home = homeZone(airline, db);
@@ -62,6 +32,7 @@ export function BoardTab({ airline, db, airport }: { airline: Airline; db: Airpo
   const date = parseYmd(dateStr) || nowIn(home.tz).ymd;
 
   const rows = useMemo(() => (code ? boardRows(airline, db, code, date, kind) : []), [airline, db, code, dateStr, kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  const gates = useMemo(() => (code ? gatePlan(airline, db, code, date) : new Map<string, string>()), [airline, db, code, dateStr]); // eslint-disable-line react-hooks/exhaustive-deps
   const fresh = airline.rotations && airline.rotations.signature === rotationSignature(airline) ? airline.rotations : undefined;
 
   if (!code || !ap) return <div className="page muted">No routes.</div>;
@@ -130,6 +101,7 @@ export function BoardTab({ airline, db, airport }: { airline: Airline; db: Airpo
             </thead>
             <tbody>
               {rows.map(({ leg, depDate, time, other }) => {
+                const gate = gates.get(`${kind}|${leg.num}|${ymdString(depDate)}`) || '';
                 const o = db.byCode.get(other);
                 const href = `/${airline.slug}/flight/${leg.num}`;
                 return (
@@ -147,7 +119,7 @@ export function BoardTab({ airline, db, airport }: { airline: Airline; db: Airpo
                     </td>
                     <td className="m-hide">{aircraftLabel(leg.aircraft) || '—'}</td>
                     {fresh && <td className="m-hide">{tailFor(fresh, leg.num, weekday(depDate.y, depDate.m, depDate.d)) || ''}</td>}
-                    <td>{gateFor(leg, code, db, airline.hubs)}</td>
+                    <td>{gate}</td>
                     <td className="status">{status(time)}</td>
                   </tr>
                 );

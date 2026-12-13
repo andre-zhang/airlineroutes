@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { buildDb } from './airports';
-import { planRoute, timetable, directionalBlock, operatesOn, arrivalLocal, gateFor, homeZone } from './timetable';
+import { planRoute, timetable, directionalBlock, operatesOn, arrivalLocal, homeZone, minTurn } from './timetable';
+import { boardRows, depGate, gatePlan } from './gates';
 import { buildRotations, peakMonth, rotationSignature, tailFor } from './rotations';
 import { tzOffset, offsetOnDate, hhmm, parseHhmm } from './time';
 import { resizeService } from './schedule';
@@ -127,8 +128,9 @@ describe('timetable', () => {
     const out = tt.byNum.get(1)!;
     const arr = arrivalLocal(out, db, { y: 2026, m: 7, d: 15 });
     expect(arr).toBe(out.dep + 300 + out.block);
-    expect(gateFor(out, 'YYZ', db, al.hubs)).toMatch(/^[DEF]\d+$/);
-    expect(gateFor(tt.byNum.get(601)!, 'YYZ', db, al.hubs)).toMatch(/^[ABC]\d+$/);
+    const d = { y: 2026, m: 7, d: 15 };
+    expect(depGate(al, db, out, d)).toMatch(/^[DEF]\d+$/);
+    expect(depGate(al, db, tt.byNum.get(601)!, d)).toMatch(/^[ABC]\d+$/);
     expect(homeZone(al, db)).toEqual({ tz: 'America/Toronto', label: 'Toronto' });
     expect(homeZone({ ...al, hubs: [] }, db).label).toBe('Toronto');
   });
@@ -259,6 +261,34 @@ describe('adjustment window', () => {
     for (const runs of Object.values(rt)) for (const v of Object.values(runs)) for (const d of Object.values(v)) expect(Math.abs(d as number)).toBeLessThanOrEqual(20);
     // changing the box marks rotations out of date
     expect(sig({ ...al, retimeWindow: 20 })).not.toBe(sig(al));
+  });
+});
+
+describe('gates', () => {
+  it('never puts two flights at one gate at once, and uses all the piers', () => {
+    const S = (count: number, ac: string) => svc(count, 'day', ac);
+    const al = airline([
+      route('YYZ', 'YUL', S(10, 'a220-300')), route('YYZ', 'YOW', S(8, 'a220-300')), route('YYZ', 'YVR', S(6, 'a321neo')),
+      route('YYZ', 'YHZ', S(6, 'a320neo')), route('YYZ', 'YWG', S(5, 'a320neo')), route('YYZ', 'LGA', S(8, 'a220-300')),
+      route('YYZ', 'BOS', S(6, 'a220-300')), route('YYZ', 'ORD', S(6, 'a320neo')), route('YYZ', 'LHR', S(3, 'b787-9')),
+      route('YYZ', 'CDG', S(2, 'b787-9')), route('YYZ', 'FRA', S(2, 'a350-900')), route('YYZ', 'MIA', S(4, 'a321neo')),
+    ]);
+    const d = { y: 2026, m: 7, d: 15 };
+    const plan = gatePlan(al, db, 'YYZ', d);
+    const board = (a: string) => (a.startsWith('b') || a.startsWith('a35') ? 60 : 45);
+    const ev = [
+      ...boardRows(al, db, 'YYZ', d, 'dep').map((r) => ({ g: plan.get(`dep|${r.leg.num}|2026-07-15`)!, s: r.time - board(r.leg.aircraft), e: r.time + 15 })),
+      ...boardRows(al, db, 'YYZ', d, 'arr').map((r) => ({ g: plan.get(`arr|${r.leg.num}|${r.depDate.y}-${String(r.depDate.m).padStart(2, '0')}-${String(r.depDate.d).padStart(2, '0')}`)!, s: r.time, e: r.time + 25 })),
+    ];
+    expect(ev.length).toBeGreaterThan(100);
+    for (const x of ev) expect(x.g).toMatch(/^[A-F]\d+$/);
+    for (let i = 0; i < ev.length; i++)
+      for (let j = i + 1; j < ev.length; j++)
+        if (ev[i].g === ev[j].g) expect(ev[i].e <= ev[j].s || ev[j].e <= ev[i].s).toBe(true);
+    const piers = new Set(ev.map((x) => x.g[0]));
+    expect([...piers].sort().join('')).toBe('ABCDEF');
+    expect(new Set(ev.map((x) => x.g)).size).toBeGreaterThan(15);
+    expect(minTurn('a220-300')).toBe(45);
   });
 });
 

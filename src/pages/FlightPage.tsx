@@ -3,7 +3,8 @@ import { aircraftById, aircraftLabel } from '../lib/aircraft';
 import { distanceKm, formatDistance, formatDuration } from '../lib/geo';
 import { formatMonths } from '../lib/schedule';
 import { addDays, DAYS, formatYmd, nowIn, weekday, ymdString } from '../lib/time';
-import { airlineCode, arrivalLocal, convertMinutes, gateFor, homeZone, operatesOn, legByNum } from '../lib/timetable';
+import { arrGate, depGate } from '../lib/gates';
+import { airlineCode, arrivalLocal, convertMinutes, homeZone, operatesOn, legByNum } from '../lib/timetable';
 import { rotationSignature, tailFor } from '../lib/rotations';
 import type { Airline } from '../lib/types';
 import { linkHandler } from '../router';
@@ -47,6 +48,9 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
     if (operatesOn(leg, d, airline.seasons)) upcoming.push(d);
   }
 
+  // Gates change day to day: show the next day it flies.
+  const gateDay = upcoming[0] || today;
+
   return (
     <div className="flight-page">
       <div className="flight-head">
@@ -67,7 +71,7 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
               <div className="big">
                 <Clock min={show(leg.dep, a.tz)} />
               </div>
-              <div className="muted">Gate {gateFor(leg, leg.from, db, airline.hubs)}</div>
+              <div className="muted">Gate {depGate(airline, db, leg, gateDay)}</div>
             </div>
             <div className="mid">
               <div>{formatDuration(leg.block)}</div>
@@ -78,7 +82,7 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
               <div className="big">
                 <Clock min={show(arr, b.tz)} />
               </div>
-              <div className="muted">Gate {gateFor(leg, leg.to, db, airline.hubs)}</div>
+              <div className="muted">Gate {arrGate(airline, db, leg, gateDay)}</div>
             </div>
           </div>
 

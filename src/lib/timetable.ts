@@ -564,20 +564,6 @@ export function convertMinutes(min: number, fromTz: string, toTz: string, date: 
   return min - offsetOnDate(fromTz, date.y, date.m, date.d) + offsetOnDate(toTz, date.y, date.m, date.d);
 }
 
-// ---- gates ---------------------------------------------------------------
-
-export function gateFor(leg: Leg, airport: string, db: AirportDb, hubs: string[]): string {
-  const here = db.byCode.get(airport);
-  const other = db.byCode.get(airport === leg.from ? leg.to : leg.from);
-  const intl = !!here && !!other && here.country !== other.country;
-  const r = rng(hash(`gate|${airport}|${leg.route.id}|${leg.dir}|${leg.run}`));
-  const isHub = hubs.includes(airport);
-  const letters = isHub ? (intl ? ['D', 'E', 'F'] : ['A', 'B', 'C']) : intl ? ['B'] : ['A'];
-  const letter = letters[Math.floor(r() * letters.length)];
-  const n = 1 + Math.floor(r() * (isHub ? 42 : 18));
-  return `${letter}${n}`;
-}
-
 // ---- home time zone ------------------------------------------------------
 
 export function homeZone(airline: Airline, db: AirportDb): { tz: string; label: string } {
