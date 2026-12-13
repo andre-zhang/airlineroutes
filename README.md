@@ -34,6 +34,7 @@ The API runs as a serverless function (`api/index.js`), and `vercel.json` routes
 - All editing happens in the side panel (drag its left edge to resize). With nothing selected it shows the New route form: the origin remembers the last one you used; set flights, per-flight aircraft and seasonal extras, then Add route. Enter in To, then Enter again, adds it.
 - Click a route in the table or map to edit it in the same panel; "+ New route" goes back to the form.
 - Click a city on the map to highlight its routes; click it again or the map background to clear.
+- Above the routes table: a text filter (codes, cities, countries, aircraft) and a country menu that keeps routes starting or ending in that country.
 - Batch edit: tick routes in the table; the panel switches to batch actions.
 - Undo/redo: Ctrl+Z / Ctrl+Shift+Z.
 

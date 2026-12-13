@@ -215,6 +215,21 @@ await check('table shows distance, block time and range warning', async () => {
   assert.doesNotMatch(await page.locator('tr.route-row', { hasText: 'LHR ⇄ CDG' }).innerText(), /range/);
 });
 
+await check('routes: filter by country, either end', async () => {
+  const sel = page.getByLabel('Filter by country');
+  const names = async () => page.locator('tr.route-row td.mono, tr.route-row').evaluateAll((rs) => [...new Set(rs.map((r) => r.closest('tr').innerText.match(/[A-Z]{3} ⇄ [A-Z]{3}/)?.[0]))]);
+  await sel.selectOption('JP');
+  await page.locator('tr.route-row').first().waitFor();
+  assert.deepEqual(await names(), ['LHR ⇄ HND']);
+  await sel.selectOption('IE'); // destination end
+  assert.deepEqual(await names(), ['MAN ⇄ DUB']);
+  await sel.selectOption('GB'); // origin end: every route here
+  assert.equal(await routeCount(), 6);
+  assert.match(await sel.locator('option[value="JP"]').innerText(), /Japan \(1\)/);
+  await sel.selectOption('');
+  assert.equal(await routeCount(), 6);
+});
+
 await check('new route: origin remembered after reload, seasonal added up front', async () => {
   assert.match(await qaFrom().inputValue(), /^MAN/);
   await page.reload();
