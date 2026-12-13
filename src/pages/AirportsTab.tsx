@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { AirportDb } from '../lib/airports';
 import { aircraftLabel } from '../lib/aircraft';
 import { aircraftMix, weeklyFlights } from '../lib/schedule';
-import type { Airline, AirportName, Route } from '../lib/types';
+import type { Airline, Route } from '../lib/types';
 import type { Update } from './AirlinePage';
 import { linkHandler, navigate } from '../router';
 import { AirportLink } from '../components/AirportLink';
@@ -38,8 +38,8 @@ function AirportList({ airline, db, served }: { airline: Airline; db: AirportDb;
           <thead>
             <tr>
               <th>Code</th>
-              <th>Name</th>
-              <th className="m-hide">City</th>
+              <th>Display name</th>
+              <th className="m-hide">Airport</th>
               <th className="m-hide">Country</th>
               <th className="num m-hide">Routes</th>
             </tr>
@@ -55,10 +55,10 @@ function AirportList({ airline, db, served }: { airline: Airline; db: AirportDb;
                     </a>
                   </td>
                   <td>
-                    {a.name}
-                    <div className="muted m-only">{a.city}</div>
+                    {a.city || a.name}
+                    <div className="muted m-only">{a.name}</div>
                   </td>
-                  <td className="m-hide">{a.city}</td>
+                  <td className="m-hide">{a.name}</td>
                   <td className="m-hide">{a.countryName}</td>
                   <td className="num m-hide">{served.get(a.iata)!.length}</td>
                 </tr>
@@ -75,11 +75,10 @@ function AirportPage({ airline, db, update, code, routes }: { airline: Airline; 
   const a = db.byCode.get(code)!;
   const orig = (db.original || db).byCode.get(code)!;
   const own = airline.airportNames?.[code] || {};
-  const setName = (k: keyof AirportName, v: string) =>
+  const setName = (v: string) =>
     update((x) => {
-      const next = { ...(x.airportNames?.[code] || {}), [k]: v.trim() ? v : undefined };
       const all = { ...(x.airportNames || {}) };
-      if (next.name || next.city) all[code] = next;
+      if (v.trim()) all[code] = { city: v };
       else delete all[code];
       // An empty map, not undefined: the server keeps fields a save leaves out.
       return { ...x, airportNames: all };
@@ -99,18 +98,16 @@ function AirportPage({ airline, db, update, code, routes }: { airline: Airline; 
         </a>
       </p>
       <h1>
-        <span className="mono">{code}</span> {a.name}
+        <span className="mono">{code}</span> {a.city}
       </h1>
       <div className="airport-fields">
         <label>
-          Name
-          <input value={own.name ?? ''} placeholder={orig.name} onChange={(e) => setName('name', e.target.value)} aria-label="Airport name" />
+          Display name
+          <input value={own.city ?? ''} placeholder={orig.city} onChange={(e) => setName(e.target.value)} aria-label="Display name" />
         </label>
-        <label>
-          City
-          <input value={own.city ?? ''} placeholder={orig.city} onChange={(e) => setName('city', e.target.value)} aria-label="City" />
-        </label>
-        <div className="muted">{a.countryName}</div>
+        <div className="muted">
+          {a.name} · {a.countryName}
+        </div>
         <a href={`${base}/board/${code}`} onClick={linkHandler(`${base}/board/${code}`)}>
           Departures board
         </a>

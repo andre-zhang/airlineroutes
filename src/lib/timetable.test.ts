@@ -272,15 +272,18 @@ describe('airport names', () => {
   it('an airline can rename airports without moving them', async () => {
     const { withNames } = await import('./airports');
     expect(withNames(db, undefined)).toBe(db);
-    expect(withNames(db, { XXX: { name: 'Nowhere' } })).toBe(db);
-    const d = withNames(db, { YYZ: { name: 'Pearson', city: '' }, YUL: { city: 'Montréal-Trudeau' } });
-    expect(d.byCode.get('YYZ')!.name).toBe('Pearson');
-    expect(d.byCode.get('YYZ')!.city).toBe(db.byCode.get('YYZ')!.city);
-    expect(d.byCode.get('YUL')!.city).toBe('Montréal-Trudeau');
+    expect(withNames(db, { XXX: { city: 'Nowhere' } })).toBe(db);
+    expect(withNames(db, { YYZ: { city: '' } })).toBe(db);
+    const d = withNames(db, { YTZ: { city: 'Billy Bishop' }, YUL: { city: 'Montréal-Trudeau' } });
+    expect(d.byCode.get('YTZ')!.city).toBe('Billy Bishop');
+    expect(d.byCode.get('YTZ')!.name).toBe(db.byCode.get('YTZ')!.name); // the real name stays
     expect(d.byCode.get('YUL')!.lat).toBe(db.byCode.get('YUL')!.lat);
     expect(d.original).toBe(db);
-    expect(db.byCode.get('YYZ')!.name).not.toBe('Pearson');
-    expect(d.list.find((a) => a.iata === 'YYZ')!.name).toBe('Pearson');
+    expect(db.byCode.get('YTZ')!.city).not.toBe('Billy Bishop');
+    expect(d.list.find((a) => a.iata === 'YTZ')!.city).toBe('Billy Bishop');
+    // still found by its old city
+    const { searchAirports } = await import('./airports');
+    expect(searchAirports(d, 'toronto').map((a) => a.iata)).toContain('YTZ');
   });
 });
 

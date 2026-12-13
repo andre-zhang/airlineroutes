@@ -105,7 +105,7 @@ export interface RunShift {
 }
 
 export interface AirportName {
-  name?: string;
+  /** Display name shown on boards and across the app (in place of the city). */
   city?: string;
 }
 

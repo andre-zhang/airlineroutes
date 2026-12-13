@@ -684,13 +684,15 @@ await check('airports: rename, links both ways', async () => {
   await page.waitForURL(`${BASE}/northwind-air/airports/HND`);
   await page.locator('.airport-page').waitFor();
   assert.equal(await page.locator('.editor-panel').count(), 0);
-  // Rename it: name and city, not code or place.
-  await page.getByLabel('Airport name').fill('Haneda Intl');
-  await page.getByLabel('City').fill('Tokyo Bay');
-  await page.locator('.airport-page h1', { hasText: 'Haneda Intl' }).waitFor();
+  // Rename the display name only: the real airport name stays.
+  const realName = await page.locator('.airport-fields .muted').innerText();
+  await page.getByLabel('Display name').fill('Tokyo Bay');
+  await page.locator('.airport-page h1', { hasText: 'Tokyo Bay' }).waitFor();
+  assert.equal(await page.locator('.airport-fields .muted').innerText(), realName);
+  assert.match(realName, /Haneda/);
   await saved();
   const saved1 = (await api('northwind-air')).airportNames;
-  assert.deepEqual(saved1, { HND: { name: 'Haneda Intl', city: 'Tokyo Bay' } });
+  assert.deepEqual(saved1, { HND: { city: 'Tokyo Bay' } });
   // Routes serving it link to the route editor.
   await page.locator('.airport-page tbody a', { hasText: 'LHR ⇄ HND' }).click();
   await page.waitForURL((u) => u.pathname === '/northwind-air');
@@ -701,9 +703,8 @@ await check('airports: rename, links both ways', async () => {
   assert.ok((await page.locator('table.airports tbody tr').count()) >= 10);
   await page.locator('table.airports tbody tr', { hasText: 'HND' }).click();
   await page.waitForURL(`${BASE}/northwind-air/airports/HND`);
-  await page.getByLabel('City').fill('');
-  await page.getByLabel('Airport name').fill('');
-  await page.locator('.airport-page h1', { hasText: 'Haneda' }).waitFor();
+  await page.getByLabel('Display name').fill('');
+  await page.locator('.airport-page h1', { hasText: 'Tokyo' }).waitFor();
   await page.waitForFunction(async (u) => JSON.stringify((await (await fetch(u)).json()).airportNames) === '{}', `${BASE}/api/airlines/northwind-air`);
   // Board's city names link here too.
   await page.goto(`${BASE}/northwind-air/board/LHR`);

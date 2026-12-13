@@ -38,14 +38,15 @@ export function buildDb(data: { countries: Record<string, string>; airports: Row
   return { list, byCode: new Map(list.map((a) => [a.iata, a])) };
 }
 
-/** The airport list with an airline's own names applied; the original if it has none. */
-export function withNames(db: AirportDb, names: Record<string, { name?: string; city?: string }> | undefined): AirportDb {
-  const codes = Object.keys(names || {}).filter((c) => db.byCode.has(c) && (names![c].name || names![c].city));
+/** The airport list with an airline's own display names (shown on boards, the map, routes); the original if it has none. */
+export function withNames(db: AirportDb, names: Record<string, { city?: string }> | undefined): AirportDb {
+  const codes = Object.keys(names || {}).filter((c) => db.byCode.has(c) && names![c].city);
   if (!codes.length) return db;
   const byCode = new Map(db.byCode);
   for (const c of codes) {
     const a = db.byCode.get(c)!;
-    byCode.set(c, { ...a, name: names![c].name || a.name, city: names![c].city || a.city });
+    // Display name only; the real name and the original city stay searchable.
+    byCode.set(c, { ...a, city: names![c].city!, keywords: `${a.keywords || ''} ${a.city}`.trim() });
   }
   return { list: db.list.map((a) => byCode.get(a.iata)!), byCode, original: db.original || db };
 }
