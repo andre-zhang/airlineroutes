@@ -73,7 +73,6 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
   const [focus, setFocus] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState('');
-  const [country, setCountry] = useState('');
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'added', dir: -1 });
   const panel = usePanelWidth();
   const mobile = useMobile();
@@ -99,8 +98,6 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
     const q = filter.trim().toLowerCase();
     let list = airline.routes.map((r, i) => ({ r, i }));
     if (focus) list = list.filter(({ r }) => r.from === focus || r.to === focus);
-    // A route is in a country if either end is.
-    if (country) list = list.filter(({ r }) => db.byCode.get(r.from)?.country === country || db.byCode.get(r.to)?.country === country);
     if (q) {
       list = list.filter(({ r }) => {
         const a = db.byCode.get(r.from);
@@ -122,24 +119,11 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
       const b = val(y);
       return (a < b ? -1 : a > b ? 1 : 0) * sort.dir;
     });
-  }, [airline.routes, filter, country, focus, sort, stats, db]);
+  }, [airline.routes, filter, focus, sort, stats, db]);
 
   const selIndex = selectedId ? rows.findIndex(({ r }) => r.id === selectedId) + 1 : 0;
-  const rowLimit = useRowLimit(rows.length, `${filter}|${country}|${focus}|${sort.key}|${sort.dir}`, selIndex);
+  const rowLimit = useRowLimit(rows.length, `${filter}|${focus}|${sort.key}|${sort.dir}`, selIndex);
 
-  // Countries the network touches, with how many routes start or end in each.
-  const countries = useMemo(() => {
-    const n = new Map<string, { name: string; routes: number }>();
-    for (const r of airline.routes) {
-      const cs = new Set([db.byCode.get(r.from), db.byCode.get(r.to)].filter((a) => !!a).map((a) => a!.country));
-      for (const c of cs) {
-        const x = n.get(c) || { name: db.byCode.get(r.from)?.country === c ? db.byCode.get(r.from)!.countryName : db.byCode.get(r.to)!.countryName, routes: 0 };
-        x.routes++;
-        n.set(c, x);
-      }
-    }
-    return [...n.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name));
-  }, [airline.routes, db]);
 
   const totals = useMemo(() => {
     let flights = 0;
@@ -246,15 +230,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
 
         <section className="panel">
           <div className="table-head">
-            <input className="filter" placeholder="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter routes" />
-            <select className="country-filter" value={country} onChange={(e) => setCountry(e.target.value)} aria-label="Filter by country">
-              <option value="">All countries</option>
-              {countries.map(([code, c]) => (
-                <option key={code} value={code}>
-                  {c.name} ({c.routes})
-                </option>
-              ))}
-            </select>
+            <input className="filter" placeholder="Filter: city, country, aircraft…" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter routes" />
             {focus && (
               <span className="chip">
                 <b className="mono">{focus}</b> {db.byCode.get(focus)?.city}
@@ -264,7 +240,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
               </span>
             )}
             <span className="muted">
-              {(filter.trim() || country || focus) && rows.length !== airline.routes.length ? `${rows.length} shown · ` : ''}
+              {(filter.trim() || focus) && rows.length !== airline.routes.length ? `${rows.length} shown · ` : ''}
               {airline.routes.length} routes · {totals.airports} airports · {totals.flights.toLocaleString()} flights/wk ·{' '}
               {totals.seats.toLocaleString()} seats/wk
             </span>

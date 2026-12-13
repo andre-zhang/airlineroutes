@@ -43,6 +43,13 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
   );
 
   const airports = useMemo(() => [...new Set(airline.routes.flatMap((r) => [r.from, r.to]))].sort(), [airline.routes]);
+  const countries = useMemo(
+    () =>
+      [...new Map(airports.map((c) => db.byCode.get(c)).filter((a) => !!a).map((a) => [a!.country, a!.countryName])).entries()].sort((a, b) =>
+        a[1].localeCompare(b[1]),
+      ),
+    [airports, db],
+  );
   const usedAircraft = useMemo(() => {
     const s = new Set<string>();
     for (const r of airline.routes) for (const sv of [r.base, ...r.supplements]) for (const id of sv.runs) if (id) s.add(id);
@@ -56,7 +63,9 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
       .map(({ route, stats }) => ({ route, stats, services: servicesFor(route, airline.seasons, f.month) }))
       .filter(({ route, stats, services }) => {
         // Routes are two-way, so match either direction.
-        const ok = (a: string, b: string) => (!f.origins.length || f.origins.includes(a)) && (!f.dests.length || f.dests.includes(b));
+        // Each pick is an airport code or a whole country (`country:CA`).
+        const has = (list: string[], code: string) => !list.length || list.includes(code) || list.includes(`country:${db.byCode.get(code)?.country}`);
+        const ok = (a: string, b: string) => has(f.origins, a) && has(f.dests, b);
         if (!ok(route.from, route.to) && !ok(route.to, route.from)) return false;
         if (f.hauls.length && !f.hauls.includes(haul(stats.km))) return false;
         const d = convert(stats.km, airline.units);
@@ -65,7 +74,7 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
         if (f.aircraft.length && !services.some((s) => s.runs.some((id) => f.aircraft.includes(id)))) return false;
         return true;
       });
-  }, [enriched, f, airline.seasons, airline.units]);
+  }, [enriched, f, airline.seasons, airline.units, db]);
 
   const mapRoutes: MapRoute[] = useMemo(() => shown.map(({ route, services }) => ({ route, services })), [shown]);
 
@@ -140,8 +149,8 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
           </select>
         </label>
 
-        <AirportFilter label="From" options={airports} value={f.origins} db={db} onChange={(v) => set('origins', v)} />
-        <AirportFilter label="To" options={airports} value={f.dests} db={db} onChange={(v) => set('dests', v)} />
+        <AirportFilter label="From" options={airports} countries={countries} value={f.origins} db={db} onChange={(v) => set('origins', v)} />
+        <AirportFilter label="To" options={airports} countries={countries} value={f.dests} db={db} onChange={(v) => set('dests', v)} />
 
         <fieldset>
           <legend>Aircraft</legend>
@@ -357,15 +366,35 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
   );
 }
 
-function AirportFilter({ label, options, value, db, onChange }: { label: string; options: string[]; value: string[]; db: AirportDb; onChange: (v: string[]) => void }) {
+/** Airports and whole countries: a pick is an airport code or `country:XX`. */
+function AirportFilter({
+  label,
+  options,
+  countries,
+  value,
+  db,
+  onChange,
+}: {
+  label: string;
+  options: string[];
+  countries: [string, string][];
+  value: string[];
+  db: AirportDb;
+  onChange: (v: string[]) => void;
+}) {
+  const countryName = new Map(countries);
+  const name = (v: string) => (v.startsWith('country:') ? countryName.get(v.slice(8)) || v.slice(8) : v);
+  const left = (list: string[]) => list.filter((o) => !value.includes(o));
+  const cs = left(countries.map(([c]) => `country:${c}`));
+  const aps = left(options);
   return (
     <fieldset>
       <legend>{label}</legend>
       <div className="chips">
         {value.map((c) => (
           <span key={c} className="chip">
-            <span className="mono">{c}</span>
-            <button className="link" aria-label={`Remove ${label} ${c}`} onClick={() => onChange(value.filter((x) => x !== c))}>
+            <span className={c.startsWith('country:') ? '' : 'mono'}>{name(c)}</span>
+            <button className="link" aria-label={`Remove ${label} ${name(c)}`} onClick={() => onChange(value.filter((x) => x !== c))}>
               ×
             </button>
           </span>
@@ -375,19 +404,30 @@ function AirportFilter({ label, options, value, db, onChange }: { label: string;
         value=""
         aria-label={`Add ${label.toLowerCase()}`}
         onChange={(e) => e.target.value && onChange([...value, e.target.value])}
-        disabled={options.every((o) => value.includes(o))}
+        disabled={!cs.length && !aps.length}
       >
         <option value="">{value.length ? 'Add another…' : 'Any'}</option>
-        {options
-          .filter((o) => !value.includes(o))
-          .map((o) => {
-            const a = db.byCode.get(o);
-            return (
-              <option key={o} value={o}>
-                {o} {a?.city || a?.name}
+        {cs.length > 0 && (
+          <optgroup label="Countries">
+            {cs.map((c) => (
+              <option key={c} value={c}>
+                {name(c)}
               </option>
-            );
-          })}
+            ))}
+          </optgroup>
+        )}
+        {aps.length > 0 && (
+          <optgroup label="Airports">
+            {aps.map((o) => {
+              const a = db.byCode.get(o);
+              return (
+                <option key={o} value={o}>
+                  {o} {a?.city || a?.name}
+                </option>
+              );
+            })}
+          </optgroup>
+        )}
       </select>
     </fieldset>
   );

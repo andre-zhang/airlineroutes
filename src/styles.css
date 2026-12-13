@@ -466,9 +466,6 @@ th.sortable:hover {
 .filter {
   width: 220px;
 }
-.country-filter {
-  max-width: 220px;
-}
 .empty {
   padding: 24px 0;
 }
@@ -1561,10 +1558,8 @@ h2.with-tools .seg button {
     flex-wrap: wrap;
     padding: 10px 14px;
   }
-  .table-head .filter,
-  .table-head .country-filter {
+  .table-head .filter {
     width: 100%;
-    max-width: none;
   }
   .routes-page .panel {
     padding-bottom: 80px;

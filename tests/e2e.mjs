@@ -215,19 +215,14 @@ await check('table shows distance, block time and range warning', async () => {
   assert.doesNotMatch(await page.locator('tr.route-row', { hasText: 'LHR ⇄ CDG' }).innerText(), /range/);
 });
 
-await check('routes: filter by country, either end', async () => {
-  const sel = page.getByLabel('Filter by country');
-  const names = async () => page.locator('tr.route-row td.mono, tr.route-row').evaluateAll((rs) => [...new Set(rs.map((r) => r.closest('tr').innerText.match(/[A-Z]{3} ⇄ [A-Z]{3}/)?.[0]))]);
-  await sel.selectOption('JP');
-  await page.locator('tr.route-row').first().waitFor();
-  assert.deepEqual(await names(), ['LHR ⇄ HND']);
-  await sel.selectOption('IE'); // destination end
-  assert.deepEqual(await names(), ['MAN ⇄ DUB']);
-  await sel.selectOption('GB'); // origin end: every route here
+await check('routes: text filter matches country names at either end', async () => {
+  await page.getByLabel('Filter routes').fill('japan');
+  assert.equal(await routeCount(), 1);
+  await page.getByLabel('Filter routes').fill('ireland'); // destination end
+  assert.equal(await routeCount(), 1);
+  await page.getByLabel('Filter routes').fill('united kingdom'); // origin end
   assert.equal(await routeCount(), 6);
-  assert.match(await sel.locator('option[value="JP"]').innerText(), /Japan \(1\)/);
-  await sel.selectOption('');
-  assert.equal(await routeCount(), 6);
+  await page.getByLabel('Filter routes').fill('');
 });
 
 await check('new route: origin remembered after reload, seasonal added up front', async () => {
@@ -602,6 +597,15 @@ await check('view mode: filters', async () => {
   await page.getByLabel('Add from').selectOption('MAN');
   assert.match(await summary(), /Routes\n2 of 11/);
   await page.getByRole('button', { name: 'Remove From MAN' }).click();
+  // whole countries, either end of the route
+  await page.getByLabel('Add from').selectOption('country:IE');
+  assert.match(await summary(), /Routes\n1 of 11/);
+  await page.getByRole('button', { name: 'Remove From Ireland' }).click();
+  await page.getByLabel('Add from').selectOption('country:GB');
+  assert.match(await summary(), /Routes\n11/);
+  await page.getByLabel('Add to').selectOption('country:JP');
+  assert.match(await summary(), /Routes\n1 of 11/);
+  await page.getByRole('button', { name: 'Clear filters' }).click();
   await page.getByLabel('Add to').selectOption('LHR');
   assert.match(await summary(), /Routes\n9 of 11/);
   await page.getByRole('button', { name: 'Clear filters' }).click();
