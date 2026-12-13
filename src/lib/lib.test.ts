@@ -201,3 +201,22 @@ describe('table sorting', () => {
     expect(rows[0].k).toBe('B10'); // input untouched
   });
 });
+
+describe('save diffs', () => {
+  it('sends only changed fields and routes', async () => {
+    const { diffAirline } = await import('./sync');
+    const r1 = { id: 'a', from: 'YYZ', to: 'YUL', base: { count: 1, per: 'day' as const, runs: ['a320neo'] }, supplements: [] };
+    const r2 = { ...r1, id: 'b', to: 'YOW' };
+    const base = { slug: 's', name: 'N', iata: '', icao: '', callsign: '', country: '', headquarters: '', hubs: [], color: '#000', units: 'km' as const, fleet: [], seasons: [], routes: [r1, r2], retime: {} };
+    expect(diffAirline(base, base, 3)).toBeNull();
+    expect(diffAirline(base, { ...base, routes: [...base.routes] }, 3)).toBeNull(); // same routes, new array
+    const r1b = { ...r1, base: { ...r1.base, count: 2 } };
+    const { retime: _r, ...noRetime } = base;
+    const d = diffAirline(base, { ...noRetime, name: 'M', routes: [r1b, { ...r2, id: 'c' }] }, 3)!;
+    expect(d.base).toBe(3);
+    expect(d.set).toEqual({ name: 'M', retime: null });
+    expect(d.routes!.upsert.map((r) => r.id)).toEqual(['a', 'c']);
+    expect(d.routes!.remove).toEqual(['b']);
+    expect(d.routes!.order).toEqual(['a', 'c']);
+  });
+});

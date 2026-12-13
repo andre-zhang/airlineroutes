@@ -19,12 +19,26 @@ export function createApiApp(store) {
   api.get('/airlines/:slug', h(async (req, res) => {
     const airline = await store.get(req.params.slug);
     if (!airline) return res.status(404).json({ error: 'Not found' });
-    res.json(airline);
+    res.set('Cache-Control', 'no-store').json(airline);
   }));
   api.put('/airlines/:slug', h(async (req, res) => {
     const result = await store.save(req.params.slug, req.body || {});
     if (result.error) return res.status(result.status).json({ error: result.error });
     res.json(result.airline);
+  }));
+  // Save only what changed, merged into the latest stored copy.
+  api.patch('/airlines/:slug', h(async (req, res) => {
+    const result = await store.patch(req.params.slug, req.body || {});
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    const a = result.airline;
+    // The whole airline only when someone else changed it meanwhile.
+    res.json(result.foreign ? { rev: a.rev, updatedAt: a.updatedAt, airline: a } : { rev: a.rev, updatedAt: a.updatedAt });
+  }));
+  // Cheap check for changes made elsewhere.
+  api.get('/airlines/:slug/rev', h(async (req, res) => {
+    const r = await store.rev(req.params.slug);
+    if (!r) return res.status(404).json({ error: 'Not found' });
+    res.set('Cache-Control', 'no-store').json(r);
   }));
   api.delete('/airlines/:slug', h(async (req, res) => {
     const ok = await store.remove(req.params.slug);

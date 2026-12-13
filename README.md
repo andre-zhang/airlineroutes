@@ -39,6 +39,7 @@ The API runs as a serverless function (`api/index.js`), and `vercel.json` routes
 - Airports tab: every airport you serve, each with a page where you can set its display name (what boards, the map and the rest of the app show, in place of the city; the real airport name, code and location stay) and see the routes serving it. Airport names elsewhere (routes table, network view, boards, flight pages, hubs) link to that page, and its routes link to the editor.
 - Tables: click any column header to sort by it (again to reverse). Text sorts naturally (A2 before A10), empty cells go last, and ties keep the table's own order. The route timetable sorts whole round trips within each season group.
 - Undo/redo: Ctrl+Z / Ctrl+Shift+Z.
+- Saving: changes save automatically, and only what changed is sent (`PATCH /api/airlines/:slug`), so two windows or devices editing at once keep each other's changes (the server merges by field, and route by route). Each window picks up changes saved elsewhere when you come back to it, and every 20 seconds while open (from `GET /api/airlines/:slug/rev`). A change made just before closing or leaving the page is still sent, and failed saves retry.
 
 ## Schedules
 

@@ -65,6 +65,8 @@ export interface Airline {
   cabins?: Record<string, { regular?: Cabin; premium?: Cabin }>;
   createdAt?: string;
   updatedAt?: string;
+  /** Server revision, bumped on every save. */
+  rev?: number;
 }
 
 export interface AirlineSummary {

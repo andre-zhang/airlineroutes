@@ -63,6 +63,43 @@ describe.each(backends)('%s store', (_name, make) => {
     expect((await store.get('ang')).name).toMatch(/^n\d$/);
   });
 
+  it('merges changes from two windows without losing either', async () => {
+    const { airline } = await store.create({ name: 'Patchy' });
+    const r = (id, n) => ({ id, from: 'YYZ', to: id, base: { count: n, per: 'day', runs: Array(n).fill('a320neo') }, supplements: [] });
+    await store.save('patchy', { routes: [r('AAA', 1), r('BBB', 1), r('CCC', 1)] });
+    const start = await store.get('patchy');
+    expect(start.rev).toBeGreaterThan(airline.rev || 0);
+    const rev = start.rev;
+    // Window 1 edits BBB, adds DDD and a season; window 2 (same base) deletes AAA and sets cabins.
+    const w1 = await store.patch('patchy', {
+      base: rev,
+      set: { seasons: [{ id: 's', name: 'S', months: [7] }] },
+      routes: { upsert: [r('BBB', 4), r('DDD', 2)], remove: [], order: ['AAA', 'BBB', 'CCC', 'DDD'] },
+    });
+    expect(w1.foreign).toBe(false);
+    const w2 = await store.patch('patchy', {
+      base: rev,
+      set: { cabins: { a320neo: { regular: { j: 12, w: 0, y: 150 } } }, retime: null },
+      routes: { upsert: [], remove: ['AAA'], order: ['BBB', 'CCC'] },
+    });
+    expect(w2.foreign).toBe(true);
+    const a = await store.get('patchy');
+    expect(a.routes.map((x) => x.id)).toEqual(['BBB', 'CCC', 'DDD']);
+    expect(a.routes[0].base.count).toBe(4);
+    expect(a.seasons).toEqual([{ id: 's', name: 'S', months: [7] }]);
+    expect(a.cabins.a320neo.regular.y).toBe(150);
+    expect('retime' in a).toBe(false);
+    expect(a.rev).toBe(rev + 2);
+    expect(await store.rev('patchy')).toEqual({ rev: rev + 2, updatedAt: a.updatedAt });
+    // Can't rename or swap out the id fields through a patch; bad bodies are refused.
+    await store.patch('patchy', { base: a.rev, set: { slug: 'other', createdAt: 'x', name: 'Patchy 2' } });
+    const b = await store.get('patchy');
+    expect([b.slug, b.createdAt, b.name]).toEqual(['patchy', a.createdAt, 'Patchy 2']);
+    expect((await store.patch('patchy', { base: 0, set: { name: '' } })).status).toBe(400);
+    expect((await store.patch('patchy', { base: 0, routes: { upsert: 'x' } })).status).toBe(400);
+    expect((await store.patch('nope', { base: 0, set: {} })).status).toBe(404);
+  });
+
   it('deletes', async () => {
     expect(await store.remove('ang')).toBe(true);
     expect(await store.remove('ang')).toBe(false);

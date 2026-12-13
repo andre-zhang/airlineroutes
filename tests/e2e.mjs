@@ -793,6 +793,43 @@ await check('tables: every column sorts', async () => {
   }
 });
 
+await check('saving: two windows keep each other\'s changes; leaving at once still saves', async () => {
+  const seasons0 = (await api('northwind-air')).seasons;
+  await page.goto(`${BASE}/northwind-air/seasons`);
+  await page.locator('.seasons-table tbody tr').first().waitFor();
+  const other = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  await other.goto(`${BASE}/northwind-air/fleet`);
+  await other.locator('table.cabins').waitFor();
+  // Window 1 adds a season; window 2, still holding the old copy, edits cabins.
+  await page.getByRole('button', { name: '+ Season' }).click();
+  await saved();
+  await other.getByLabel('A320neo Regular economy').fill('174');
+  await other.waitForSelector('.save-state.saved');
+  await page.waitForFunction(async (u) => {
+    const a = await (await fetch(u)).json();
+    return a.cabins?.a320neo?.regular?.y === 174;
+  }, `${BASE}/api/airlines/northwind-air`);
+  let a = await api('northwind-air');
+  assert.equal(a.seasons.length, seasons0.length + 1, 'the other window must not drop the new season');
+  // Window 2 picks up the new season on its own.
+  await other.getByRole('link', { name: 'Seasons' }).click();
+  await other.waitForFunction((n) => document.querySelectorAll('.seasons-table tbody tr').length === n, seasons0.length + 1, { timeout: 10000 });
+  // Window 1 sees window 2's cabins once it's back in focus.
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.getByRole('link', { name: 'Fleet' }).click();
+  assert.equal(await page.getByLabel('A320neo Regular economy').inputValue(), '174');
+  await other.close();
+  // A change made just before leaving the page is still saved.
+  await page.getByRole('link', { name: 'Seasons' }).click();
+  await page.locator('.seasons-table tbody tr').first().waitFor();
+  await page.getByRole('button', { name: '+ Season' }).click();
+  await page.goto(`${BASE}/`);
+  await page.waitForFunction(async ([u, n]) => (await (await fetch(u)).json()).seasons.length === n, [`${BASE}/api/airlines/northwind-air`, seasons0.length + 2]);
+  // Put things back for the tests that follow.
+  a = await api('northwind-air');
+  await page.evaluate(([u, body]) => fetch(u, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), [`${BASE}/api/airlines/northwind-air`, { base: a.rev, set: { seasons: seasons0, cabins: {} } }]);
+});
+
 await check('persistence across reload', async () => {
   await page.goto(`${BASE}/northwind-air/view`);
   await page.reload();

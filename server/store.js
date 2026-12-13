@@ -63,13 +63,55 @@ function checkCreate({ name, slug }) {
 /** Merge an update into the stored airline. Returns { error, status } or { airline }. */
 function merge(current, body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { status: 400, error: 'Invalid body' };
-  const next = { ...current, ...body, createdAt: current.createdAt, updatedAt: new Date().toISOString() };
+  const next = { ...current, ...body, createdAt: current.createdAt, updatedAt: new Date().toISOString(), rev: (current.rev || 0) + 1 };
   if (!String(next.name || '').trim()) return { status: 400, error: 'Name is required' };
   for (const k of ['routes', 'fleet', 'seasons', 'hubs']) {
     if (!Array.isArray(next[k])) return { status: 400, error: `${k} must be an array` };
   }
   if (!validSlug(next.slug)) return { status: 400, error: 'Invalid slug' };
   return { airline: next };
+}
+
+const FIXED = new Set(['slug', 'createdAt', 'updatedAt', 'rev', 'routes']);
+
+/**
+ * Apply a client's changes to the stored airline, so two windows editing at
+ * once don't overwrite each other: only the fields the client changed, and
+ * only the routes it added, edited or deleted.
+ *   { base, set: { field: value | null (delete) }, routes?: { upsert, remove, order } }
+ * Returns { error, status } or { airline, foreign } where foreign says the
+ * stored airline had changed since the client's base revision.
+ */
+export function applyPatch(current, body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { status: 400, error: 'Invalid body' };
+  const set = body.set && typeof body.set === 'object' ? body.set : {};
+  const next = { ...current };
+  for (const [k, v] of Object.entries(set)) {
+    if (FIXED.has(k)) continue;
+    if (v === null) delete next[k];
+    else next[k] = v;
+  }
+  const rs = body.routes;
+  if (rs && typeof rs === 'object') {
+    if (![rs.upsert || [], rs.remove || [], rs.order || []].every(Array.isArray)) return { status: 400, error: 'routes must be arrays' };
+    const byId = new Map(current.routes.map((r) => [r.id, r]));
+    for (const r of rs.upsert || []) if (r && r.id) byId.set(r.id, r);
+    for (const id of rs.remove || []) byId.delete(id);
+    const out = [];
+    const seen = new Set();
+    const take = (id) => {
+      if (seen.has(id) || !byId.has(id)) return;
+      seen.add(id);
+      out.push(byId.get(id));
+    };
+    for (const id of rs.order || []) take(id);
+    for (const r of current.routes) take(r.id); // added elsewhere since
+    for (const r of rs.upsert || []) if (r && r.id) take(r.id);
+    next.routes = out;
+  }
+  const m = merge(current, { ...next, slug: current.slug });
+  if (m.error) return m;
+  return { airline: m.airline, foreign: (current.rev || 0) !== body.base };
 }
 
 export function createStore(opts) {
@@ -155,6 +197,19 @@ export function createFileStore(dir) {
         }
         return { airline: next };
       });
+    },
+    patch(slug, body) {
+      return serial(async () => {
+        const current = await read(slug);
+        if (!current) return { status: 404, error: 'Not found' };
+        const m = applyPatch(current, body);
+        if (!m.error) await write(m.airline);
+        return m;
+      });
+    },
+    async rev(slug) {
+      const a = await read(slug);
+      return a ? { rev: a.rev || 0, updatedAt: a.updatedAt } : null;
     },
     remove(slug) {
       return serial(async () => {
@@ -247,6 +302,22 @@ export function createPgStore(databaseUrl) {
         await db.query('UPDATE airlines SET slug = $2, data = $3, updated_at = now() WHERE slug = $1', [slug, m.airline.slug, m.airline]);
         return m;
       });
+    },
+    patch(slug, body) {
+      if (!validSlug(slug)) return Promise.resolve({ status: 404, error: 'Not found' });
+      return tx(async (db) => {
+        const { rows } = await db.query('SELECT data FROM airlines WHERE slug = $1 FOR UPDATE', [slug]);
+        if (!rows.length) return { status: 404, error: 'Not found' };
+        const m = applyPatch(rows[0].data, body);
+        if (m.error) return m;
+        await db.query('UPDATE airlines SET data = $2, updated_at = now() WHERE slug = $1', [slug, m.airline]);
+        return m;
+      });
+    },
+    async rev(slug) {
+      if (!validSlug(slug)) return null;
+      const { rows } = await (await pool()).query(`SELECT COALESCE((data->>'rev')::int, 0) AS rev, data->>'updatedAt' AS "updatedAt" FROM airlines WHERE slug = $1`, [slug]);
+      return rows[0] ?? null;
     },
     async remove(slug) {
       if (!validSlug(slug)) return false;

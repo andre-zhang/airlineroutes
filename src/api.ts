@@ -1,4 +1,5 @@
 import type { Airline, AirlineSummary } from './lib/types';
+import type { AirlinePatch } from './lib/sync';
 
 async function req<T>(method: string, url: string, body?: unknown, keepalive = false): Promise<T> {
   let res: Response;
@@ -31,5 +32,9 @@ export const api = {
   get: (slug: string) => req<Airline>('GET', `/api/airlines/${encodeURIComponent(slug)}`),
   save: (slug: string, airline: Airline, keepalive = false) =>
     req<Airline>('PUT', `/api/airlines/${encodeURIComponent(slug)}`, airline, keepalive),
+  /** Send only what changed; the server merges it into its latest copy. */
+  patch: (slug: string, body: AirlinePatch, keepalive = false) =>
+    req<{ rev: number; updatedAt: string; airline?: Airline }>('PATCH', `/api/airlines/${encodeURIComponent(slug)}`, body, keepalive),
+  rev: (slug: string) => req<{ rev: number; updatedAt: string }>('GET', `/api/airlines/${encodeURIComponent(slug)}/rev`),
   remove: (slug: string) => req<void>('DELETE', `/api/airlines/${encodeURIComponent(slug)}`),
 };

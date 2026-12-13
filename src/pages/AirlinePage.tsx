@@ -3,6 +3,7 @@ import { api } from '../api';
 import { loadAirports, withNames, type AirportDb } from '../lib/airports';
 import type { Airline } from '../lib/types';
 import { dedupeRoutes } from '../lib/schedule';
+import { diffAirline } from '../lib/sync';
 import { linkHandler, navigate } from '../router';
 import { RoutesTab } from './RoutesTab';
 import { isMobile, useMobile } from '../components/useMobile';
@@ -40,6 +41,13 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
   const latest = useRef<Airline | null>(null);
   const dirty = useRef(false);
   const inFlight = useRef<Promise<unknown> | null>(null);
+  // The copy last synced with the server, and its revision: saves send only the
+  // changes since then, which the server merges into its latest copy.
+  const synced = useRef<Airline | null>(null);
+  const rev = useRef(0);
+  const retry = useRef(0);
+  const stale = useRef(false); // changed elsewhere; reload once our edits are saved
+  const refreshRef = useRef<() => Promise<void>>(async () => {});
   const mobile = useMobile();
   const [menu, setMenu] = useState(false);
 
@@ -52,17 +60,7 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
 
   useEffect(() => {
     api.get(slug).then(
-      (loaded) => {
-        const routes = dedupeRoutes(loaded.routes);
-        const a = routes.length === loaded.routes.length ? loaded : { ...loaded, routes };
-        latest.current = a;
-        setAirline(a);
-        if (a !== loaded) {
-          dirty.current = true;
-          window.clearTimeout(timer.current);
-          timer.current = window.setTimeout(flush, 0);
-        }
-      },
+      (loaded) => adopt(loaded),
       (e) => setLoadError(e.status === 404 ? 'not-found' : e.message),
     );
     loadAirports().then(setDb, (e) => setLoadError(e.message));
@@ -72,26 +70,106 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
     if (airline) document.title = `${airline.name} · Airline Routes`;
   }, [airline?.name]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** Take a copy from the server as the current state (on load, or when changed elsewhere). */
+  function adopt(loaded: Airline) {
+    const routes = dedupeRoutes(loaded.routes);
+    const a = routes.length === loaded.routes.length ? loaded : { ...loaded, routes };
+    synced.current = loaded;
+    rev.current = loaded.rev || 0;
+    latest.current = a;
+    // Undo would otherwise step back over the other window's changes.
+    past.current = [];
+    future.current = [];
+    setAirline(a);
+    force((n) => n + 1);
+    if (a !== loaded) {
+      dirty.current = true;
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(flush, 0);
+    }
+  }
+
   const flush = useCallback(async () => {
     window.clearTimeout(timer.current);
     if (inFlight.current) await inFlight.current.catch(() => {});
-    if (!dirty.current || !latest.current) return;
+    if (!dirty.current || !latest.current || !synced.current) return;
     dirty.current = false;
+    const sent = latest.current;
+    const patch = diffAirline(synced.current, sent, rev.current);
+    if (!patch) {
+      setSave('saved');
+      return;
+    }
     setSave('saving');
-    const p = api.save(slug, latest.current);
+    // keepalive lets a save finish even if the tab closes mid-request; browsers cap it at ~64 KB.
+    const p = api.patch(slug, patch, JSON.stringify(patch).length < 60000);
     inFlight.current = p;
     try {
-      await p;
-      if (!dirty.current) setSave('saved');
+      const res = await p;
+      synced.current = sent;
+      rev.current = res.rev;
+      retry.current = 0;
       setSaveError('');
+      if (res.airline) stale.current = true; // someone else saved in between: their changes are merged in
+      if (!dirty.current) {
+        setSave('saved');
+        if (stale.current) {
+          inFlight.current = null;
+          void refreshRef.current();
+        }
+      }
     } catch (e) {
       dirty.current = true;
       setSave('error');
       setSaveError((e as Error).message);
+      // Network trouble or a server hiccup: try again, backing off.
+      const status = (e as { status?: number }).status;
+      if (!status || status >= 500 || status === 408 || status === 429) {
+        retry.current = Math.min(30000, (retry.current || 1000) * 2);
+        timer.current = window.setTimeout(() => void flushRef.current(), retry.current);
+      }
     } finally {
-      inFlight.current = null;
+      if (inFlight.current === p) inFlight.current = null;
     }
   }, [slug]);
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+
+  /** Pick up changes saved in another window or device, once ours are saved. */
+  const refreshing = useRef(false);
+  const refresh = useCallback(async () => {
+    if (refreshing.current) return;
+    refreshing.current = true;
+    try {
+      await flush();
+      if (dirty.current || !synced.current) return;
+      const r = await api.rev(slug).catch(() => null);
+      if (!r || (r.rev === rev.current && !stale.current)) return;
+      const fresh = await api.get(slug).catch(() => null);
+      if (!fresh || dirty.current || inFlight.current) return;
+      stale.current = false;
+      adopt(fresh);
+    } finally {
+      refreshing.current = false;
+    }
+  }, [slug, flush]); // eslint-disable-line react-hooks/exhaustive-deps
+  refreshRef.current = refresh;
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refresh();
+      else void flush(); // leaving the page or switching apps: save now
+    };
+    const onFocus = () => void refresh();
+    const tick = window.setInterval(() => document.visibilityState === 'visible' && void refresh(), 20000);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onFocus);
+      window.clearInterval(tick);
+    };
+  }, [refresh, flush]);
 
   const schedule = useCallback(() => {
     dirty.current = true;
@@ -153,15 +231,25 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
         redo();
       }
     };
-    const onUnload = (e: BeforeUnloadEvent) => {
-      if (dirty.current && latest.current) {
-        api.save(slug, latest.current, true).catch(() => {});
-        e.preventDefault();
-      }
+    // Closing the page: send whatever the server hasn't confirmed yet (re-sending a
+    // change that's already in flight is harmless). keepalive survives the close.
+    const sendNow = () => {
+      if (!(dirty.current || inFlight.current) || !latest.current || !synced.current) return false;
+      const patch = diffAirline(synced.current, latest.current, rev.current);
+      if (!patch) return false;
+      window.clearTimeout(timer.current);
+      api.patch(slug, patch, JSON.stringify(patch).length < 60000).catch(() => {});
+      return true;
     };
+    const onUnload = (e: BeforeUnloadEvent) => {
+      if (sendNow()) e.preventDefault();
+    };
+    const onPageHide = () => void sendNow();
     window.addEventListener('keydown', onKey);
     window.addEventListener('beforeunload', onUnload);
+    window.addEventListener('pagehide', onPageHide);
     return () => {
+      window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('beforeunload', onUnload);
     };
@@ -176,6 +264,8 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
       if (!latest.current) return;
       const saved = await api.save(slug, { ...latest.current, slug: newSlug });
       latest.current = saved;
+      synced.current = saved;
+      rev.current = saved.rev || 0;
       dirty.current = false;
       navigate(`/${saved.slug}${tab === 'routes' ? '' : `/${tab}`}`, true);
     },
