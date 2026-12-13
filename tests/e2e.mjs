@@ -440,6 +440,15 @@ await check('batch: set aircraft, delete, undo/redo', async () => {
   await saved();
   let a = await api('northwind-air');
   assert.deepEqual(a.routes.find((r) => r.to === 'CDG').base.runs, ['a321xlr']);
+  await page.locator('.batch').getByRole('button', { name: 'Set premium heavy' }).click();
+  await saved();
+  a = await api('northwind-air');
+  assert.equal(a.routes.find((r) => r.to === 'AMS').cabin, 'premium');
+  assert.equal(await page.locator('tr.route-row', { hasText: 'LHR ⇄ AMS' }).locator('.tag.premium').count(), 1);
+  await page.locator('.batch').getByRole('button', { name: 'Set regular' }).click();
+  await saved();
+  a = await api('northwind-air');
+  assert.equal(a.routes.find((r) => r.to === 'AMS').cabin, undefined);
   await page.locator('.batch').getByRole('button', { name: 'Delete 2 routes' }).click();
   assert.equal(await routeCount(), 9);
   await page.keyboard.press('Control+z');
@@ -549,6 +558,35 @@ await check('rotations: built only on Update', async () => {
   await page.locator('.g-bar[aria-label^="NW1 "]').first().click();
   await page.waitForURL(`${BASE}/northwind-air/flight/1`);
   assert.match(await page.locator('.upcoming tbody').innerText(), /G-[A-Z]{4}/);
+  await page.getByRole('link', { name: 'Routes' }).click();
+});
+
+await check('cabins: layouts, premium-heavy route, own fleet in rotations', async () => {
+  await page.getByRole('link', { name: 'Fleet' }).click();
+  await page.getByLabel('787-9 Regular business').fill('30');
+  await page.getByLabel('787-9 Regular economy').fill('250');
+  await page.getByLabel('787-9 Premium heavy business').fill('48');
+  await page.getByLabel('787-9 Premium heavy premium economy').fill('42');
+  await page.getByLabel('787-9 Premium heavy economy').fill('160');
+  await saved();
+  let a = await api('northwind-air');
+  assert.deepEqual(a.cabins['b787-9'], { regular: { j: 30, w: 0, y: 250 }, premium: { j: 48, w: 42, y: 160 } });
+  assert.match(await page.locator('tr.cabin-premium').filter({ has: page.getByLabel('787-9 Premium heavy business') }).innerText(), /250/);
+  await page.getByRole('link', { name: 'Routes' }).click();
+  await page.locator('tr.route-row', { hasText: 'LHR ⇄ LAX' }).click();
+  const ed = page.locator('.editor-panel');
+  await ed.getByRole('group', { name: 'Cabin' }).getByRole('button', { name: 'Premium heavy' }).click();
+  await saved();
+  a = await api('northwind-air');
+  assert.equal(a.routes.find((r) => r.to === 'LAX').cabin, 'premium');
+  await page.getByRole('link', { name: 'Rotations' }).click();
+  await page.getByText(/Out of date/).waitFor();
+  await page.getByRole('button', { name: 'Update' }).click();
+  await page.locator('.fleet-needed td', { hasText: '787-9 · Premium heavy' }).waitFor();
+  await page.locator('.g-type', { hasText: 'Premium heavy' }).first().waitFor();
+  await shot('rotations-premium');
+  await page.locator('.g-bar[aria-label*="LAX"]').first().click();
+  await page.getByText(/250 seats \(J48 W42 Y160\) · Premium heavy/).waitFor();
   await page.getByRole('link', { name: 'Routes' }).click();
 });
 

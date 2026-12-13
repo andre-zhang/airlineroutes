@@ -9,6 +9,7 @@ import { airlineCode, arrivalLocal, convertMinutes, homeZone, operatesOn, legByN
 import { rotationSignature, tailFor } from '../lib/rotations';
 import type { Airline } from '../lib/types';
 import { linkHandler } from '../router';
+import { cabinOn, cabinText, cabinTotal } from '../lib/cabins';
 import { RouteMap } from '../components/RouteMap';
 import { Clock, TimeToggle, useTimeMode } from '../components/Time';
 
@@ -41,6 +42,10 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
   const fresh = airline.rotations && airline.rotations.signature === rotationSignature(airline) ? airline.rotations : undefined;
   const ac = aircraftById(leg.aircraft);
   const pairHref = `/${airline.slug}/flight/${leg.pairNum}`;
+  const layout = ac ? cabinOn(airline, ac.id, leg.route) : undefined;
+  const seatsLine = layout?.cabin
+    ? `${cabinTotal(layout.cabin)} seats (${cabinText(layout.cabin)})${layout.kind === 'premium' ? ' · Premium heavy' : ''}`
+    : `${ac?.seats} seats`;
   const editHref = `/${airline.slug}?route=${leg.route.id}`;
 
   const upcoming = [];
@@ -96,7 +101,7 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
           <dl className="facts">
             <div>
               <dt>Aircraft</dt>
-              <dd>{ac ? `${ac.manufacturer} ${aircraftLabel(ac.id)} · ${ac.seats} seats` : 'Unassigned'}</dd>
+              <dd>{ac ? `${ac.manufacturer} ${aircraftLabel(ac.id)} · ${seatsLine}` : 'Unassigned'}</dd>
             </div>
             <div>
               <dt>Days</dt>

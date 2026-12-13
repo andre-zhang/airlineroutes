@@ -7,7 +7,8 @@
 
 import type { AirportDb } from './airports';
 import { aircraftById } from './aircraft';
-import { hash, homeZone, minTurn, operatesOn, rng, routeLegs, svcKey, timetable, type Leg } from './timetable';
+import { fleetKey, parseFleetKey } from './cabins';
+import { gapFor, hash, homeZone, minTurn, operatesOn, rng, routeLegs, svcKey, timetable, type Leg } from './timetable';
 import { addDays, mod, offsetOnDate, weekday, type YMD } from './time';
 import type { Airline, Retime, Route, RotationAircraft, RotationSnapshot, RunShift } from './types';
 
@@ -264,17 +265,28 @@ export const DEFAULT_WINDOW = 60;
 export const retimeWindow = (a: Airline) => Math.max(0, Math.min(MAX_WINDOW, Math.round(a.retimeWindow ?? DEFAULT_WINDOW)));
 const BAND = 8; // aircraft below the peak that still count towards it (tuned on a 291-route network)
 const SHIFT_COST = 0.5; // per minute moved, in the same aircraft-minutes as BAND's area
+// Runs of a route on the same day: never closer than MIN_GAP, and a cost per minute closer than SPREAD.
+const MIN_GAP = 45;
+const SPREAD = 90;
+const SPREAD_COST = 3;
+const circ = (a: number, b: number) => {
+  const d = mod(a - b, 1440);
+  return Math.min(d, 1440 - d);
+};
 // Per minute a departure leaves before 06:30 local: without it ties drift to the 05:00 limit.
 const EARLY_COST = 6;
 const early = (dep: number, ret: number) =>
   [dep, ret].reduce((n, t) => {
     const m = mod(t, 1440);
-    return n + (m >= 300 && m < 390 ? 390 - m : 0);
+    // Before 06:30, and after midnight (more the nearer 02:00): ties don't drift to the limits.
+    return n + (m >= 300 && m < 390 ? 390 - m : m < 120 ? m : 0);
   }, 0);
 const STEPS = [5, 10, 15, 20, 30, 45, 60, 90, 120, 150, 180, 240];
 
 interface Unit {
   route: Route;
+  /** Weekdays the outbound flies (bit per day), to tell which runs share a day. */
+  days: number;
   svc: number;
   run: number;
   key: string;
@@ -306,12 +318,33 @@ export function optimiseRetime(
       if (!plan.aircraft) continue;
       const insts = legInstances(ret, airline, db, monday, legInstances(out, airline, db, monday));
       if (!insts.length) continue;
-      const list = byType.get(plan.aircraft) || [];
-      list.push({ route: out.route, svc: plan.svc, run: plan.run, key: `${svcKey(out.route, plan.svc)}|${plan.run}`, set: { dep: plan.set.dep, ret: plan.set.ret }, insts, dep: plan.dep, ret: plan.ret});
-      byType.set(plan.aircraft, list);
+      const fk = fleetKey(airline, plan.aircraft, out.route);
+      const list = byType.get(fk) || [];
+      const days = insts.filter((i) => i.leg.dir === 'out').reduce((m, i) => m | (1 << i.day), 0);
+      list.push({ route: out.route, days, svc: plan.svc, run: plan.run, key: `${svcKey(out.route, plan.svc)}|${plan.run}`, set: { dep: plan.set.dep, ret: plan.set.ret }, insts, dep: plan.dep, ret: plan.ret });
+      byType.set(fk, list);
       all += insts.length;
     }
   }
+
+  // Runs of the same route flying on the same day: kept apart so a route's flights stay spread out.
+  const siblings = new Map<Unit, Unit[]>();
+  {
+    const byRoute = new Map<string, Unit[]>();
+    for (const units of byType.values()) for (const u of units) byRoute.set(u.route.id, [...(byRoute.get(u.route.id) || []), u]);
+    for (const list of byRoute.values()) for (const u of list) siblings.set(u, list.filter((v) => v !== u && v.days & u.days));
+  }
+  const gaps = (u: Unit, dep: number, ret: number) => {
+    let min = Infinity;
+    let cost = 0;
+    for (const v of siblings.get(u)!) {
+      for (const d of [circ(dep, v.dep), circ(ret, v.ret)]) {
+        min = Math.min(min, d);
+        cost += Math.max(0, SPREAD - d);
+      }
+    }
+    return { min, cost };
+  };
 
   const counters = new Map<string, FleetCounter>();
   const count = (type: string, origin: number) => {
@@ -379,6 +412,10 @@ export function optimiseRetime(
         const adj = { ...retime[rid], [u.key]: shift };
         const insts = legInstances(run.ret, airline, db, monday, legInstances(run.out, airline, db, monday));
         if (insts.length === u.insts.length && insts.every((x, k) => x.dep === u.insts[k].dep && x.arr === u.insts[k].arr)) continue;
+        // Never bring two runs of the route within MIN_GAP of each other (unless they already were).
+        const g0 = gaps(u, u.dep, u.ret);
+        const g1 = gaps(u, run.plan.dep, run.plan.ret);
+        if (g1.min < Math.min(MIN_GAP, gapFor(siblings.get(u)!.length + 1)) && g1.min < g0.min) continue;
         const before = { n: c.total, peak: c.peakMinutes };
         const codes = [u.route.from, u.route.to];
         for (const i of u.insts) c.edit(i, -1);
@@ -386,7 +423,10 @@ export function optimiseRetime(
         const n = c.recount(codes);
         // Moving a flight costs a little, so times only drift from their natural slot when it helps.
         const moved = (x: RunShift) => Math.abs(x.dep || 0) + Math.abs(x.ret || 0);
-        const pull = SHIFT_COST * (moved(shift) - moved(old)) + EARLY_COST * (early(run.plan.dep, run.plan.ret) - early(u.dep, u.ret));
+        const pull =
+          SHIFT_COST * (moved(shift) - moved(old)) +
+          EARLY_COST * (early(run.plan.dep, run.plan.ret) - early(u.dep, u.ret)) +
+          SPREAD_COST * (g1.cost - g0.cost);
         if (n < before.n || (n === before.n && c.peakMinutes + pull <= before.peak)) {
           if (n < before.n || c.peakMinutes + pull < before.peak) stale = 0;
           retime = { ...retime, [rid]: adj };
@@ -433,10 +473,10 @@ export function registrationCountry(airline: Airline, db: AirportDb): string {
 }
 
 /** Bump when generated times change, so saved rotations show as out of date. */
-const SCHEDULE_VERSION = 4;
+const SCHEDULE_VERSION = 5;
 
 export function rotationSignature(airline: Airline): string {
-  return String(hash(JSON.stringify([SCHEDULE_VERSION, retimeWindow(airline), airline.routes, airline.seasons, airline.hubs, airline.iata, airline.retime || {}])));
+  return String(hash(JSON.stringify([SCHEDULE_VERSION, retimeWindow(airline), airline.cabins || {}, airline.routes, airline.seasons, airline.hubs, airline.iata, airline.retime || {}])));
 }
 
 export function buildRotations(airline: Airline, db: AirportDb, month: number): RotationSnapshot {
@@ -451,9 +491,11 @@ export function buildRotations(airline: Airline, db: AirportDb, month: number): 
       unassigned++;
       continue;
     }
-    const list = byType.get(i.leg.aircraft) || [];
+    // Same type in a different cabin layout is a different fleet.
+    const key = fleetKey(airline, i.leg.aircraft, i.leg.route);
+    const list = byType.get(key) || [];
     list.push(i);
-    byType.set(i.leg.aircraft, list);
+    byType.set(key, list);
   }
   const country = registrationCountry(airline, db);
   const gen = REG[country] || REG.US;
@@ -470,14 +512,18 @@ export function buildRotations(airline: Airline, db: AirportDb, month: number): 
   };
 
   const aircraft: RotationAircraft[] = [];
-  const types = [...byType.keys()].sort((a, b) => (aircraftById(b)?.seats || 0) - (aircraftById(a)?.seats || 0));
-  for (const type of types) {
-    const planes = rotateType(byType.get(type)!, off);
+  const types = [...byType.keys()].sort(
+    (a, b) => (aircraftById(parseFleetKey(b).type)?.seats || 0) - (aircraftById(parseFleetKey(a).type)?.seats || 0) || a.localeCompare(b),
+  );
+  for (const key of types) {
+    const { type, kind } = parseFleetKey(key);
+    const planes = rotateType(byType.get(key)!, off);
     planes.sort((a, b) => mod(a.legs[0].dep + off, WEEK) - mod(b.legs[0].dep + off, WEEK));
     for (const p of planes) {
       aircraft.push({
         tail: tail(),
         type,
+        ...(kind === 'premium' ? { cabin: kind } : {}),
         legs: p.legs.map((i) => i.id),
         prev: p.prev?.id,
         blockMinutes: p.legs.reduce((n, i) => n + i.leg.block, 0),

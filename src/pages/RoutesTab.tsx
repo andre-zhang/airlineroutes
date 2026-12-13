@@ -2,10 +2,11 @@ import { useMobile } from '../components/useMobile';
 import { AirportLink } from '../components/AirportLink';
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AirportDb } from '../lib/airports';
-import type { Airline, Per, Route } from '../lib/types';
+import type { Airline, CabinKind, Per, Route } from '../lib/types';
 import type { Update } from './AirlinePage';
 import { RouteMap } from '../components/RouteMap';
 import { EMPTY_FILTERS, FilterFields, filterCount, matchesFilters, type Filters } from '../components/RouteFilters';
+import { CABIN_LABEL } from '../lib/cabins';
 import { useRowLimit } from '../components/useRowLimit';
 import { AirportInput, type AirportInputHandle } from '../components/AirportInput';
 import { AircraftSelect, FrequencyInput, ServiceEditor } from '../components/ServiceEditor';
@@ -137,7 +138,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
     const dests = new Set<string>();
     for (const r of airline.routes) {
       flights += weeklyFlights(r.base) * 2; // both directions
-      seats += weeklySeats(r.base) * 2;
+      seats += weeklySeats(r.base, airline, r) * 2;
       dests.add(r.from);
       dests.add(r.to);
     }
@@ -379,6 +380,8 @@ function RouteForm({
 }) {
   const km = stats?.km;
   const mixIds = [...new Set([...route.base.runs, ...route.supplements.flatMap((s) => s.runs)].filter(Boolean))];
+  // Types on this route with no premium-heavy layout fly their regular one.
+  const noPremium = mixIds.filter((id) => !airline.cabins?.[id]?.premium);
   const fallbackAircraft = aircraftMix(route.base)[0]?.id || airline.fleet[0] || '';
 
   return (
@@ -429,7 +432,7 @@ function RouteForm({
           <div>
             <dt>Weekly each way</dt>
             <dd>
-              {weeklyFlights(route.base)} flights · {weeklySeats(route.base).toLocaleString()} seats
+              {weeklyFlights(route.base)} flights · {weeklySeats(route.base, airline, route).toLocaleString()} seats
             </dd>
           </div>
           {stats.outOfRange.length > 0 && (
@@ -448,6 +451,24 @@ function RouteForm({
           </a>
         </p>
       )}
+
+      <h4 className="bar">Cabin</h4>
+      <div className="field-row">
+        <span className="seg" role="group" aria-label="Cabin">
+          {(['regular', 'premium'] as CabinKind[]).map((k) => (
+            <button
+              key={k}
+              type="button"
+              className={(route.cabin || 'regular') === k ? 'on' : ''}
+              aria-pressed={(route.cabin || 'regular') === k}
+              onClick={() => onChange((r) => ({ ...r, cabin: k === 'premium' ? 'premium' : undefined }))}
+            >
+              {CABIN_LABEL[k]}
+            </button>
+          ))}
+        </span>
+      </div>
+      {route.cabin === 'premium' && noPremium.length > 0 && <p className="muted small">Regular layout: {noPremium.map(aircraftLabel).join(', ')}</p>}
 
       <h4 className="bar">Year-round</h4>
       <ServiceEditor service={route.base} fleet={airline.fleet} km={km} onChange={(base) => onChange((r) => ({ ...r, base }))} />
@@ -739,6 +760,15 @@ function BatchPanel({ airline, ids, update, onDelete, onClear }: { airline: Airl
           Set frequency
         </button>
       </div>
+      <h4 className="bar">Cabin</h4>
+      <div className="field-row">
+        <button type="button" onClick={() => apply((r) => ({ ...r, cabin: undefined }))}>
+          Set regular
+        </button>
+        <button type="button" onClick={() => apply((r) => ({ ...r, cabin: 'premium' }))}>
+          Set premium heavy
+        </button>
+      </div>
       <div className="re-footer">
         <button type="button" className="danger" onClick={onDelete}>
           Delete {ids.size} {ids.size === 1 ? 'route' : 'routes'}
@@ -793,6 +823,7 @@ const RouteRow = memo(function RouteRow({
       <td>{formatService(r.base)}</td>
       <td>
         {mix.length ? mix.map((m) => `${aircraftLabel(m.id)}${mix.length > 1 ? ` ×${m.n}` : ''}`).join(', ') : <span className="warn-text">unassigned</span>}
+        {r.cabin === 'premium' && <span className="tag premium">Premium</span>}
         {r.base.runs.some((x) => !x) && mix.length > 0 && <span className="warn-text"> +unassigned</span>}
         {st && st.outOfRange.length > 0 && <span className="warn-text" title={`Out of range: ${st.outOfRange.map((x) => x.model).join(', ')}`}> ⚠ range</span>}
       </td>

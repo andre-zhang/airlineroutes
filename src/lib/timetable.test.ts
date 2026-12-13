@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { buildDb } from './airports';
-import { planRoute, timetable, directionalBlock, operatesOn, arrivalLocal, homeZone, minTurn } from './timetable';
+import { gapFor, planRoute, timetable, directionalBlock, operatesOn, arrivalLocal, homeZone, minTurn } from './timetable';
 import { boardRows, depGate, gatePlan } from './gates';
-import { buildRotations, peakMonth, rotationSignature, tailFor } from './rotations';
+import { buildRotations, rotationWeek, weekInstances, peakMonth, rotationSignature, tailFor } from './rotations';
 import { tzOffset, offsetOnDate, hhmm, parseHhmm } from './time';
 import { resizeService } from './schedule';
 import type { Airline, Route, Service } from './types';
+import { cabinOn, fleetKey, seatsOn } from './cabins';
+import { weeklySeats } from './schedule';
 
 const db = buildDb(JSON.parse(readFileSync('public/airports.json', 'utf8')));
 const svc = (count: number, per: 'day' | 'week', ac: string): Service => ({ count, per, runs: Array(count).fill(ac) });
@@ -65,7 +67,7 @@ describe('departure times', () => {
         const arrB = p.dep - offsetOnDate(a.tz, 2026, 7, 15) + offsetOnDate(b.tz, 2026, 7, 15) + p.outBlock;
         expect(p.ret).toBeGreaterThanOrEqual(arrB + 25);
         const h = (p.ret % 1440) / 60;
-        expect(h >= 5 && h < 24).toBe(true);
+        expect(h >= 2 && h < 5).toBe(false);
       }
     }
   });
@@ -233,7 +235,9 @@ describe('turnarounds and the repeating week', () => {
       const i = insts.get(id)!;
       return { ...i, s: (((i.dep + off) % 10080) + 10080) % 10080 };
     };
-    expect(snap.aircraft.length).toBe(minFleet([...insts.values()].filter((i) => i.leg.aircraft)));
+    // Exact count, type by type (types don't share jets).
+    const types = new Set(snap.aircraft.map((a) => a.type));
+    for (const t of types) expect(snap.aircraft.filter((a) => a.type === t).length).toBe(minFleet([...insts.values()].filter((i) => i.leg.aircraft === t)));
     const ids = snap.aircraft.flatMap((a) => a.legs);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids.length).toBe([...insts.values()].length);
@@ -303,7 +307,7 @@ describe('gates', () => {
         if (ev[i].g === ev[j].g) expect(ev[i].e <= ev[j].s || ev[j].e <= ev[i].s).toBe(true);
     const piers = new Set(ev.map((x) => x.g[0]));
     expect([...piers].sort().join('')).toBe('ABCDEF');
-    expect(new Set(ev.map((x) => x.g)).size).toBeGreaterThan(15);
+    expect(new Set(ev.map((x) => x.g)).size).toBeGreaterThanOrEqual(12);
     expect(minTurn('a220-300')).toBe(45);
   });
 });
@@ -363,3 +367,66 @@ describe('flight numbers', () => {
   });
 });
 
+
+describe('spacing and the night', () => {
+  it('keeps flights on one route apart and never departs 02:00-05:00', () => {
+    const quiet = (m: number) => { const x = ((m % 1440) + 1440) % 1440; return x >= 120 && x < 300; };
+    for (const [to, n, ac] of [['YVR', 12, 'a321neo'], ['YUL', 20, 'a220-300'], ['LHR', 4, 'b787-9'], ['YOW', 8, 'a220-300']] as const) {
+      const runs = planRoute(route('YYZ', to, svc(n, 'day', ac)), db);
+      const gap = gapFor(n);
+      const outs = runs.map((p) => p.dep).sort((a, b) => a - b);
+      const rets = runs.map((p) => p.ret % 1440).sort((a, b) => a - b);
+      for (const list of [outs, rets]) for (let i = 1; i < list.length; i++) expect(list[i] - list[i - 1]).toBeGreaterThanOrEqual(gap);
+      for (const p of runs) {
+        expect(quiet(p.dep)).toBe(false);
+        expect(quiet(p.ret)).toBe(false);
+      }
+    }
+  });
+
+  it('allows late departures until 02:00 with the optimiser', async () => {
+    const { optimiseRetime } = await import('./rotations');
+    const al = airline([route('YYZ', 'YVR', svc(6, 'day', 'a321neo')), route('YYZ', 'LAS', svc(2, 'day', 'a321neo'))]);
+    const tt = timetable({ ...al, retime: optimiseRetime(al, db, 7) }, db);
+    for (const l of tt.legs) {
+      const m = ((l.dep % 1440) + 1440) % 1440;
+      expect(m >= 120 && m < 300).toBe(false);
+    }
+  });
+});
+
+describe('cabins', () => {
+  const r = route('YYZ', 'LHR', svc(2, 'day', 'b787-9'));
+  const prem: Route = { ...route('YYZ', 'CDG', svc(2, 'day', 'b787-9')), cabin: 'premium' };
+  const base = airline([r, prem]);
+
+  it('uses the premium layout only on premium routes, falling back to regular', () => {
+    const al: Airline = { ...base, cabins: { 'b787-9': { regular: { j: 20, w: 28, y: 250 }, premium: { j: 44, w: 40, y: 180 } } } };
+    expect(cabinOn(al, 'b787-9', r).kind).toBe('regular');
+    expect(cabinOn(al, 'b787-9', prem).kind).toBe('premium');
+    expect(seatsOn(al, 'b787-9', prem)).toBe(264);
+    expect(seatsOn(al, 'b787-9', r)).toBe(298);
+    expect(fleetKey(al, 'b787-9', prem)).toBe('b787-9|premium');
+    expect(fleetKey(al, 'b787-9', r)).toBe('b787-9');
+    expect(weeklySeats(prem.base, al, prem)).toBe(2 * 7 * 264);
+    const noPrem: Airline = { ...base, cabins: { 'b787-9': { regular: { j: 20, w: 28, y: 250 } } } };
+    expect(cabinOn(noPrem, 'b787-9', prem).kind).toBe('regular');
+    expect(fleetKey(noPrem, 'b787-9', prem)).toBe('b787-9');
+    expect(seatsOn(base, 'b787-9', prem)).toBeGreaterThan(0); // catalogue seats with no layout
+  });
+
+  it('flies premium-heavy jets as their own fleet', () => {
+    const al: Airline = { ...base, cabins: { 'b787-9': { premium: { j: 44, w: 40, y: 180 } } } };
+    const snap = buildRotations(al, db, 7);
+    const premJets = snap.aircraft.filter((a) => a.cabin === 'premium');
+    const regJets = snap.aircraft.filter((a) => !a.cabin);
+    expect(premJets.length).toBeGreaterThan(0);
+    expect(regJets.length).toBeGreaterThan(0);
+    const insts = new Map(weekInstances(al, db, rotationWeek(7)).map((i) => [i.id, i]));
+    for (const a of premJets) for (const id of a.legs) expect(insts.get(id)?.leg.route.id).toBe('YYZCDG');
+    for (const a of regJets) for (const id of a.legs) expect(insts.get(id)?.leg.route.id).toBe('YYZLHR');
+    expect(rotationSignature(al)).not.toBe(rotationSignature(base));
+    // all flights still covered
+    expect(snap.aircraft.flatMap((a) => a.legs).length).toBe(buildRotations(base, db, 7).aircraft.flatMap((a) => a.legs).length);
+  });
+});

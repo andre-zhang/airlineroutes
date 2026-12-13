@@ -209,7 +209,7 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
                         <td className="num">{formatDuration(blockMinutes(stats.km, aircraftById(mix[0]?.id)?.cruiseKmh))}</td>
                         <td className="num">{services.reduce((n, s) => n + weeklyFlights(s), 0)}</td>
                         <td>{mix.map((m) => aircraftLabel(m.id)).join(', ') || <span className="muted">—</span>}</td>
-                        <td className="num">{services.reduce((n, s) => n + weeklySeats(s), 0).toLocaleString()}</td>
+                        <td className="num">{services.reduce((n, s) => n + weeklySeats(s, airline, route), 0).toLocaleString()}</td>
                       </tr>
                       {selectedId === route.id && (
                         <tr className="tt-row">

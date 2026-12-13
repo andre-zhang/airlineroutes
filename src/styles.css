@@ -1594,7 +1594,8 @@ h2.with-tools .seg button {
   .scroll-x > table {
     min-width: 520px;
   }
-  .scroll-x > table.fleet-needed {
+  .scroll-x > table.fleet-needed,
+  .scroll-x > table.cabins {
     min-width: 0;
   }
   .form-grid {
@@ -1789,4 +1790,34 @@ tr.click-row:hover {
   .airport-fields input {
     width: 100%;
   }
+}
+
+/* Cabin layouts */
+.seat-input {
+  width: 52px;
+  padding-left: 4px;
+  padding-right: 4px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.cabin-premium td:first-child {
+  color: var(--muted);
+}
+.tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 16px;
+  vertical-align: 1px;
+}
+.tag.premium {
+  color: var(--brand);
+}
+table.cabins td,
+table.cabins th {
+  padding-left: 4px;
+  padding-right: 4px;
 }

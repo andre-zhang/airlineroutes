@@ -28,6 +28,8 @@ export interface Route {
   base: Service;
   supplements: Supplement[];
   notes?: string;
+  /** Premium heavy: fly each aircraft's premium-heavy layout (regular when absent). */
+  cabin?: CabinKind;
 }
 
 export interface Season {
@@ -59,6 +61,8 @@ export interface Airline {
   retimeWindow?: number;
   /** Your own names for airports, by code (code and location never change). */
   airportNames?: Record<string, AirportName>;
+  /** Cabin layouts by aircraft type. */
+  cabins?: Record<string, { regular?: Cabin; premium?: Cabin }>;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -75,6 +79,8 @@ export interface AirlineSummary {
 export interface RotationAircraft {
   tail: string;
   type: string;
+  /** Premium-heavy layout (a separate fleet from the type's regular aircraft). */
+  cabin?: CabinKind;
   /** Leg ids `${flightNumber}@${weekday}` in time order over the week. */
   legs: string[];
   /** The flight it is on (or turning round from) as the week starts, if not one of its own. */
@@ -101,4 +107,13 @@ export interface RunShift {
 export interface AirportName {
   name?: string;
   city?: string;
+}
+
+export type CabinKind = 'regular' | 'premium';
+
+/** Seats by cabin: business, premium economy, economy. */
+export interface Cabin {
+  j: number;
+  w: number;
+  y: number;
 }

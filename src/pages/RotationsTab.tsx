@@ -1,6 +1,12 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { AirportDb } from '../lib/airports';
 import { aircraftLabel } from '../lib/aircraft';
+import { parseFleetKey } from '../lib/cabins';
+
+const fleetLabel = (key: string) => {
+  const { type, kind } = parseFleetKey(key);
+  return aircraftLabel(type) + (kind === 'premium' ? ' · Premium heavy' : '');
+};
 import { MONTHS } from '../lib/schedule';
 import { addDays, DAYS, hhmm, mod, offsetOnDate, type YMD } from '../lib/time';
 import { airlineCode, arrivalLocal, homeZone } from '../lib/timetable';
@@ -65,13 +71,14 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
     const off = offsetOnDate(home.tz, mid.y, mid.m, mid.d);
     const types = new Map<string, { n: number; block: number; flights: number; routes: number }>();
     for (const a of snap.aircraft) {
-      const t = types.get(a.type) || { n: 0, block: 0, flights: 0, routes: 0 };
+      const key = a.cabin === 'premium' ? `${a.type}|premium` : a.type;
+      const t = types.get(key) || { n: 0, block: 0, flights: 0, routes: 0 };
       t.n++;
       t.block += a.blockMinutes;
       t.flights += a.legs.length;
       // Jets are pooled: count the different routes each one flies in the week.
       t.routes += new Set(a.legs.map((id) => insts.get(id)?.leg.route.id)).size;
-      types.set(a.type, t);
+      types.set(key, t);
     }
     return { insts, off, types, monday };
   }, [snap]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -149,7 +156,7 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
             <tbody>
               {[...view.types.entries()].map(([type, t]) => (
                 <tr key={type}>
-                  <td>{aircraftLabel(type)}</td>
+                  <td>{fleetLabel(type)}</td>
                   <td className="num">{t.n}</td>
                   <td className="num">{t.n + spares(t.n)}</td>
                   <td className="num">{(t.block / t.n / 7 / 60).toFixed(1)}</td>
@@ -246,7 +253,9 @@ function Gantt({
         const prevOf = (x: RotationAircraft) => (x.prev ? insts.get(x.prev) : undefined);
         return (
           <Fragment key={ac.tail}>
-            {prev?.type !== ac.type && <div className="g-type">{aircraftLabel(ac.type)}</div>}
+            {(prev?.type !== ac.type || prev?.cabin !== ac.cabin) && (
+              <div className="g-type">{aircraftLabel(ac.type) + (ac.cabin === 'premium' ? ' · Premium heavy' : '')}</div>
+            )}
             <div className={`g-row${open === ac.tail ? ' open' : ''}`}>
               <button type="button" className="g-label" onClick={() => onToggle(ac.tail)} aria-expanded={open === ac.tail}>
                 <span className="mono">{ac.tail}</span>

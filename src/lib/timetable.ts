@@ -50,8 +50,8 @@ export function rng(seed: number) {
 
 type Curve = [number, number][];
 const DEP: Curve = [
-  [0, 0.02], [4.5, 0.02], [5.5, 0.35], [6.5, 0.95], [7.5, 1], [8.5, 0.9], [10, 0.7], [12, 0.6],
-  [14, 0.65], [16, 0.8], [17.5, 0.95], [19, 0.85], [20.5, 0.6], [22, 0.4], [23, 0.2], [24, 0.02],
+  [0, 0.15], [1, 0.1], [2, 0.04], [4.5, 0.02], [5, 0.2], [5.5, 0.4], [6.5, 0.95], [7.5, 1], [8.5, 0.9], [10, 0.7], [12, 0.6],
+  [14, 0.65], [16, 0.8], [17.5, 0.95], [19, 0.85], [20.5, 0.65], [22, 0.5], [23, 0.3], [24, 0.15],
 ];
 const ARR: Curve = [
   [0, 0.04], [4.5, 0.04], [5.5, 0.3], [6.5, 0.75], [8, 1], [10, 0.85], [12, 0.65], [14, 0.6],
@@ -187,12 +187,15 @@ function depScore(ctx: Ctx, t: number, block: number): number {
 }
 
 /** Pick n departure slots; later picks are pushed away from times already taken. */
+/** Least gap between two flights of a route the same day: an hour, less when there are many (19 usable hours). */
+export const gapFor = (n: number) => Math.max(15, Math.min(60, Math.floor(1140 / Math.max(1, n) / 1.5 / 5) * 5));
+
 function pickSlots(ctx: Ctx, n: number, block: number, seed: string, taken: number[]): number[] {
   const chosen: number[] = [];
   const sigma = Math.max(45, Math.min(170, 1440 / (n + 2) / 1.6));
   const base: number[] = [];
-  // Nobody leaves between 01:00 and 05:00 local, however many runs there are.
-  for (let t = 0; t < 1440; t += 5) base.push(t >= 60 && t < 300 ? 0 : depScore(ctx, t, block));
+  // Nobody leaves between 02:00 and 05:00 local, however many runs there are.
+  for (let t = 0; t < 1440; t += 5) base.push(quiet(t) ? 0 : depScore(ctx, t, block));
   for (let k = 0; k < n; k++) {
     const r = rng(hash(`${seed}|${k}`));
     const others = [...taken, ...chosen];
@@ -201,6 +204,10 @@ function pickSlots(ctx: Ctx, n: number, block: number, seed: string, taken: numb
       for (const c of others) x *= 1 - 0.95 * Math.exp(-((circ(i * 5, c) / sigma) ** 2));
       return x;
     });
+    // Never right on top of another flight of the route: at least an hour apart (less on very busy routes).
+    const hard = w.map((x, i) => (others.some((c) => circ(i * 5, c) < gapFor(n + taken.length)) ? 0 : x));
+    const total0 = hard.reduce((a, b) => a + b, 0);
+    if (total0 > 0) for (let i = 0; i < w.length; i++) w[i] = hard[i];
     const total = w.reduce((a, b) => a + b, 0);
     let pick = r() * total;
     let idx = 0;
@@ -222,9 +229,8 @@ function pickReturn(ctx: Ctx, arrAbs: number, turn: number, retBlock: number, se
   let bestS = -1;
   if (!nightStop) {
     for (let t = earliest; t <= earliest + 180; t += 5) {
-      // Nobody leaves between 01:00 and 05:00 local (red-eyes go before 01:00).
-      const local = mod(t, 1440);
-      if (local >= 60 && local < 300) continue;
+      // Nobody leaves between 02:00 and 05:00 local (red-eyes go before 02:00).
+      if (quiet(t)) continue;
       // Short turns keep aircraft flying; long-haul can wait a bit more for a good slot.
       const s = score(t) * Math.exp(-(t - earliest) / (retBlock < 240 ? 45 : 100)) * (0.9 + 0.2 * r());
       if (s > bestS) {
@@ -233,13 +239,13 @@ function pickReturn(ctx: Ctx, arrAbs: number, turn: number, retBlock: number, se
       }
     }
     // Long-haul happily leaves late at night (red-eye); short-haul stays overnight instead.
-    if (bestS >= 0 && score(best) >= (retBlock >= 270 ? 0.08 : 0.15)) return best;
+    if (bestS >= 0 && score(best) >= (retBlock >= 270 ? 0.05 : 0.1)) return best;
   }
-  // Night stop: leave the next morning.
+  // Night stop: sit on the ground overnight and leave from 05:00 the next morning.
   let day = Math.floor(earliest / 1440) * 1440;
   if (mod(earliest, 1440) > 12 * 60) day += 1440;
   bestS = -1;
-  for (let t = day + 345; t <= day + 570; t += 5) {
+  for (let t = day + 300; t <= day + 570; t += 5) {
     if (t < earliest) continue;
     const s = score(t) * (0.85 + 0.3 * r());
     if (s > bestS) {
@@ -257,10 +263,16 @@ function primaryAircraft(s: Service): string {
 /** Plan every run of a route (year-round and seasonal). */
 /** Is a departure at a sensible local hour, landing at a sensible hour (overnight long-haul excepted)? */
 function sane(dep: number, block: number, offFrom: number, offTo: number): boolean {
-  if (dep < 5 * 60 || dep >= 1440) return false;
+  if (dep < 0 || dep >= 1440 || quiet(dep)) return false;
   const arrH = mod(dep - offFrom + offTo + block, 1440) / 60;
-  return block >= 270 || arrH < 1 || arrH >= 5;
+  return block >= 270 || arrH < 2.5 || arrH >= 5;
 }
+
+/** 02:00–05:00 local: no departures (flights may leave until 02:00 and from 05:00). */
+const quiet = (t: number) => {
+  const m = mod(t, 1440);
+  return m >= 120 && m < 300;
+};
 
 const planCache = new WeakMap<Route, Map<string, PlannedRun[]>>();
 
@@ -332,6 +344,10 @@ function planRouteUncached(route: Route, db: AirportDb, adjust?: Retime[string])
   const services: Service[] = [route.base, ...route.supplements];
   const pk = pairKey(route.from, route.to);
   const allSlots = routeSlots(route, ctx);
+  // Returns already planned, so two don't leave the far end together on the same days.
+  const rets: { days: number[]; ret: number }[] = [];
+  const nRuns = services.reduce((n, s) => n + (s.per === 'day' ? s.count : Math.ceil(s.count / 7)), 0);
+  const retGap = gapFor(nRuns);
   services.forEach((svc, si) => {
     const key = si === 0 ? 'base' : route.supplements[si - 1].id;
     const seed = `${pk}|${route.from}|${key}|${svc.per}`;
@@ -361,12 +377,17 @@ function planRouteUncached(route: Route, db: AirportDb, adjust?: Retime[string])
         while (ret - 1440 >= arrAbs + turn) ret -= 1440;
       } else {
         ret = pickReturn(ctx, arrAbs, turn, retBlock, `${seed}|${i}|${dep}`, adj?.night ?? slot === nightStop);
+        for (let k = 0; k < 228 && rets.some((x) => x.days.some((d) => days.includes(d)) && circ(mod(x.ret, 1440), mod(ret, 1440)) < retGap); k++) {
+          ret += 5;
+          if (quiet(ret)) ret += 300 - mod(ret, 1440);
+        }
         if (adj?.ret) {
           const r2 = ret + adj.ret;
           const day = Math.floor(r2 / 1440) * 1440;
           if (r2 >= arrAbs + turn && sane(r2 - day, retBlock, ctx.offB, ctx.offA)) ret = r2;
         }
       }
+      rets.push({ days, ret });
       out.push({
         svc: si,
         run: i,

@@ -1,4 +1,5 @@
 import { aircraftById, AIRCRAFT, type AircraftType } from './aircraft';
+import { seatsOn } from './cabins';
 import type { AirportDb } from './airports';
 import { blockMinutes, distanceKm, DEFAULT_CRUISE_KMH } from './geo';
 import type { Airline, Per, Route, Season, Service } from './types';
@@ -34,9 +35,11 @@ export function weeklyFlights(s: Service): number {
   return s.per === 'day' ? s.count * 7 : s.count;
 }
 
-export function weeklySeats(s: Service): number {
+/** Seats a week; with the airline and route, by the route's cabin layouts. */
+export function weeklySeats(s: Service, airline?: Airline, route?: Route): number {
   const mult = s.per === 'day' ? 7 : 1;
-  return s.runs.reduce((sum, id) => sum + (aircraftById(id)?.seats || 0), 0) * mult;
+  const seats = (id: string) => (airline && route ? seatsOn(airline, id, route) : aircraftById(id)?.seats || 0);
+  return s.runs.reduce((sum, id) => sum + seats(id), 0) * mult;
 }
 
 export function formatService(s: Service): string {

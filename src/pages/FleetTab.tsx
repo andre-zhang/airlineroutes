@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { AIRCRAFT, MANUFACTURERS } from '../lib/aircraft';
+import { AIRCRAFT, MANUFACTURERS, aircraftLabel } from '../lib/aircraft';
 import { clearAircraft, countAircraftUse } from '../lib/schedule';
-import type { Airline } from '../lib/types';
+import type { Airline, Cabin, CabinKind } from '../lib/types';
+import { CABIN_LABEL, cabinTotal } from '../lib/cabins';
 import type { Update } from './AirlinePage';
 
 export function FleetTab({ airline, update }: { airline: Airline; update: Update }) {
@@ -32,6 +33,18 @@ export function FleetTab({ airline, update }: { airline: Airline; update: Update
   };
 
   const fleet = AIRCRAFT.filter((a) => inFleet.has(a.id));
+
+  const setSeats = (id: string, kind: CabinKind, k: keyof Cabin, v: string) =>
+    update((x) => {
+      const n = Math.max(0, Math.min(999, Math.round(Number(v) || 0)));
+      const cur = { j: 0, w: 0, y: 0, ...x.cabins?.[id]?.[kind], [k]: n };
+      const type = { ...x.cabins?.[id], [kind]: cabinTotal(cur) ? cur : undefined };
+      if (!type.regular) delete type.regular;
+      if (!type.premium) delete type.premium;
+      const cabins = { ...x.cabins, [id]: type };
+      if (!type.regular && !type.premium) delete cabins[id];
+      return { ...x, cabins };
+    });
 
   return (
     <div className="page fleet">
@@ -72,6 +85,55 @@ export function FleetTab({ airline, update }: { airline: Airline; update: Update
           </table></div>
         )}
       </section>
+
+      {fleet.length > 0 && (
+        <section>
+          <h2>Cabins</h2>
+          <div className="scroll-x">
+            <table className="list cabins">
+              <thead>
+                <tr>
+                  <th>Aircraft</th>
+                  <th>Layout</th>
+                  <th className="num" title="Business">J</th>
+                  <th className="num" title="Premium economy">W</th>
+                  <th className="num" title="Economy">Y</th>
+                  <th className="num">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {fleet.flatMap((a) =>
+                  (['regular', 'premium'] as CabinKind[]).map((kind) => {
+                    const c = airline.cabins?.[a.id]?.[kind];
+                    const n = c ? cabinTotal(c) : 0;
+                    return (
+                      <tr key={`${a.id}-${kind}`} className={kind === 'premium' ? 'cabin-premium' : ''}>
+                        <td className="strong">{kind === 'regular' ? aircraftLabel(a.id) : ''}</td>
+                        <td className="muted">{kind === 'regular' ? 'Regular' : 'Premium'}</td>
+                        {(['j', 'w', 'y'] as const).map((k) => (
+                          <td key={k} className="num">
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              min={0}
+                              className="seat-input"
+                              aria-label={`${a.model} ${CABIN_LABEL[kind]} ${k === 'j' ? 'business' : k === 'w' ? 'premium economy' : 'economy'}`}
+                              value={c?.[k] || ''}
+                              placeholder={kind === 'regular' && k === 'y' && !n ? String(a.seats) : ''}
+                              onChange={(e) => setSeats(a.id, kind, k, e.target.value)}
+                            />
+                          </td>
+                        ))}
+                        <td className="num">{n || (kind === 'regular' ? <span className="muted">{a.seats}</span> : '—')}</td>
+                      </tr>
+                    );
+                  }),
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <section>
         <h2>Catalogue</h2>
