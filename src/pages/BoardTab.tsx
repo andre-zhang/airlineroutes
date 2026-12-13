@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { AirportLink } from '../components/AirportLink';
 import type { AirportDb } from '../lib/airports';
 import { aircraftLabel } from '../lib/aircraft';
 import { DAYS, MONTHS_SHORT, nowIn, parseYmd, weekday, ymdString } from '../lib/time';
@@ -77,7 +78,10 @@ export function BoardTab({ airline, db, airport }: { airline: Airline; db: Airpo
       <div className="board">
         <div className="board-title">
           <span>
-            {kind === 'dep' ? 'Departures' : 'Arrivals'} · {ap.city || ap.name} <span className="mono">{code}</span>
+            {kind === 'dep' ? 'Departures' : 'Arrivals'} ·{' '}
+            <AirportLink slug={airline.slug} code={code}>
+              {ap.city || ap.name} <span className="mono">{code}</span>
+            </AirportLink>
           </span>
           <span className="mono">
             {DAYS[weekday(date.y, date.m, date.d)]} {date.d} {MONTHS_SHORT[date.m - 1]}
@@ -115,7 +119,9 @@ export function BoardTab({ airline, db, airport }: { airline: Airline; db: Airpo
                       </a>
                     </td>
                     <td className="b-city">
-                      {o?.city || o?.name} <span className="dim">{other}</span>
+                      <AirportLink slug={airline.slug} code={other}>
+                        {o?.city || o?.name} <span className="dim">{other}</span>
+                      </AirportLink>
                     </td>
                     <td className="m-hide">{aircraftLabel(leg.aircraft) || '—'}</td>
                     {fresh && <td className="m-hide">{tailFor(fresh, leg.num, weekday(depDate.y, depDate.m, depDate.d)) || ''}</td>}

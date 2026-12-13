@@ -264,6 +264,22 @@ describe('adjustment window', () => {
   });
 });
 
+describe('airport names', () => {
+  it('an airline can rename airports without moving them', async () => {
+    const { withNames } = await import('./airports');
+    expect(withNames(db, undefined)).toBe(db);
+    expect(withNames(db, { XXX: { name: 'Nowhere' } })).toBe(db);
+    const d = withNames(db, { YYZ: { name: 'Pearson', city: '' }, YUL: { city: 'Montréal-Trudeau' } });
+    expect(d.byCode.get('YYZ')!.name).toBe('Pearson');
+    expect(d.byCode.get('YYZ')!.city).toBe(db.byCode.get('YYZ')!.city);
+    expect(d.byCode.get('YUL')!.city).toBe('Montréal-Trudeau');
+    expect(d.byCode.get('YUL')!.lat).toBe(db.byCode.get('YUL')!.lat);
+    expect(d.original).toBe(db);
+    expect(db.byCode.get('YYZ')!.name).not.toBe('Pearson');
+    expect(d.list.find((a) => a.iata === 'YYZ')!.name).toBe('Pearson');
+  });
+});
+
 describe('gates', () => {
   it('never puts two flights at one gate at once, and uses all the piers', () => {
     const S = (count: number, ac: string) => svc(count, 'day', ac);

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { AirportLink } from '../components/AirportLink';
 import type { AirportDb } from '../lib/airports';
 import type { Airline, Units } from '../lib/types';
 import type { Update } from './AirlinePage';
@@ -70,7 +71,9 @@ export function DetailsTab({
           const a = db.byCode.get(h);
           return (
             <span key={h} className="hub-chip">
-              <b className="mono">{h}</b> {a?.city || a?.name}
+              <AirportLink slug={airline.slug} code={h}>
+                <b className="mono">{h}</b> {a?.city || a?.name}
+              </AirportLink>
               {i === 0 && <span className="muted"> main</span>}
               {i > 0 && (
                 <button className="link" title="Make main hub" onClick={() => set('hubs', [h, ...airline.hubs.filter((x) => x !== h)])}>

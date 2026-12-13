@@ -1,6 +1,6 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
-import { loadAirports, type AirportDb } from '../lib/airports';
+import { loadAirports, withNames, type AirportDb } from '../lib/airports';
 import type { Airline } from '../lib/types';
 import { dedupeRoutes } from '../lib/schedule';
 import { linkHandler, navigate } from '../router';
@@ -13,10 +13,11 @@ const SeasonsTab = lazy(() => import('./SeasonsTab').then((m) => ({ default: m.S
 const DetailsTab = lazy(() => import('./DetailsTab').then((m) => ({ default: m.DetailsTab })));
 const ViewMode = lazy(() => import('./ViewMode').then((m) => ({ default: m.ViewMode })));
 const BoardTab = lazy(() => import('./BoardTab').then((m) => ({ default: m.BoardTab })));
+const AirportsTab = lazy(() => import('./AirportsTab').then((m) => ({ default: m.AirportsTab })));
 const RotationsTab = lazy(() => import('./RotationsTab').then((m) => ({ default: m.RotationsTab })));
 const FlightPage = lazy(() => import('./FlightPage').then((m) => ({ default: m.FlightPage })));
 
-export type Tab = 'routes' | 'fleet' | 'seasons' | 'details' | 'view' | 'board' | 'rotations' | 'flight';
+export type Tab = 'routes' | 'fleet' | 'seasons' | 'details' | 'view' | 'board' | 'rotations' | 'flight' | 'airports';
 /** record: false keeps the change out of undo history (e.g. generated data). */
 export type Update = (fn: (a: Airline) => Airline, opts?: { record?: boolean }) => void;
 
@@ -28,7 +29,7 @@ let firstLoad = true;
 export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: string }) {
   const [airline, setAirline] = useState<Airline | null>(null);
   const [loadError, setLoadError] = useState('');
-  const [db, setDb] = useState<AirportDb | null>(null);
+  const [baseDb, setDb] = useState<AirportDb | null>(null);
   const [save, setSave] = useState<SaveState>('saved');
   const [saveError, setSaveError] = useState('');
   const past = useRef<Airline[]>([]);
@@ -188,6 +189,10 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
     navigate('/');
   }, [slug]);
 
+  // Every page sees the airline's own airport names.
+  const names = airline?.airportNames;
+  const db = useMemo(() => (baseDb ? withNames(baseDb, names) : null), [baseDb, names]);
+
   if (loadError === 'not-found')
     return (
       <div className="home">
@@ -217,7 +222,7 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
       {save === 'saved' ? 'Saved' : save === 'error' ? 'Not saved' : 'Saving…'}
     </span>
   );
-  const editTabs: [Tab, string][] = [['routes', 'Routes'], ['fleet', 'Fleet'], ['seasons', 'Seasons'], ['details', 'Details']];
+  const editTabs: [Tab, string][] = [['routes', 'Routes'], ['airports', 'Airports'], ['fleet', 'Fleet'], ['seasons', 'Seasons'], ['details', 'Details']];
 
   return (
     <div className="airline" style={{ '--brand': airline.color } as React.CSSProperties}>
@@ -279,6 +284,7 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
         </span>
         <nav className="tabs">
           {tabLink('routes', 'Routes')}
+          {tabLink('airports', 'Airports')}
           {tabLink('fleet', 'Fleet')}
           {tabLink('seasons', 'Seasons')}
           {tabLink('details', 'Details')}
@@ -305,6 +311,7 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
       {tab === 'view' && <ViewMode airline={airline} db={db} />}
       {tab === 'board' && <BoardTab airline={airline} db={db} airport={arg} />}
       {tab === 'rotations' && <RotationsTab airline={airline} db={db} update={update} />}
+      {tab === 'airports' && <AirportsTab airline={airline} db={db} update={update} code={arg} />}
       {tab === 'flight' && <FlightPage airline={airline} db={db} num={Number(arg)} />}
       </Suspense>
     </div>

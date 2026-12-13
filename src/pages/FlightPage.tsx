@@ -1,4 +1,5 @@
 import type { AirportDb } from '../lib/airports';
+import { AirportLink } from '../components/AirportLink';
 import { aircraftById, aircraftLabel } from '../lib/aircraft';
 import { distanceKm, formatDistance, formatDuration } from '../lib/geo';
 import { formatMonths } from '../lib/schedule';
@@ -58,7 +59,13 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
           {code} {leg.num}
         </span>
         <span>
-          {a.city || a.name} <span className="mono">{a.iata}</span> → {b.city || b.name} <span className="mono">{b.iata}</span>
+          <AirportLink slug={airline.slug} code={a.iata}>
+            {a.city || a.name} <span className="mono">{a.iata}</span>
+          </AirportLink>{' '}
+          →{' '}
+          <AirportLink slug={airline.slug} code={b.iata}>
+            {b.city || b.name} <span className="mono">{b.iata}</span>
+          </AirportLink>
         </span>
         <span className="spacer" />
         <TimeToggle homeLabel={home.label} dark />

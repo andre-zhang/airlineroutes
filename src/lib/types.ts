@@ -57,6 +57,8 @@ export interface Airline {
   retime?: Retime;
   /** How far Update may move generated departure times, either way, in minutes (default 60). */
   retimeWindow?: number;
+  /** Your own names for airports, by code (code and location never change). */
+  airportNames?: Record<string, AirportName>;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -94,4 +96,9 @@ export interface RunShift {
   dep?: number;
   ret?: number;
   night?: boolean;
+}
+
+export interface AirportName {
+  name?: string;
+  city?: string;
 }

@@ -17,6 +17,8 @@ type Row = [string, string, string, string, number, number, number, number, stri
 export interface AirportDb {
   list: Airport[];
   byCode: Map<string, Airport>;
+  /** Before an airline's own names were applied. */
+  original?: AirportDb;
 }
 
 export function buildDb(data: { countries: Record<string, string>; airports: Row[] }): AirportDb {
@@ -34,6 +36,18 @@ export function buildDb(data: { countries: Record<string, string>; airports: Row
     tz: tz || 'UTC',
   }));
   return { list, byCode: new Map(list.map((a) => [a.iata, a])) };
+}
+
+/** The airport list with an airline's own names applied; the original if it has none. */
+export function withNames(db: AirportDb, names: Record<string, { name?: string; city?: string }> | undefined): AirportDb {
+  const codes = Object.keys(names || {}).filter((c) => db.byCode.has(c) && (names![c].name || names![c].city));
+  if (!codes.length) return db;
+  const byCode = new Map(db.byCode);
+  for (const c of codes) {
+    const a = db.byCode.get(c)!;
+    byCode.set(c, { ...a, name: names![c].name || a.name, city: names![c].city || a.city });
+  }
+  return { list: db.list.map((a) => byCode.get(a.iata)!), byCode, original: db.original || db };
 }
 
 let cached: Promise<AirportDb> | null = null;

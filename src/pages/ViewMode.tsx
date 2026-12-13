@@ -1,4 +1,5 @@
 import { Fragment, lazy, Suspense, useMemo, useState } from 'react';
+import { AirportLink } from '../components/AirportLink';
 const RouteTimetable = lazy(() => import('../components/RouteTimetable').then((m) => ({ default: m.RouteTimetable })));
 import type { AirportDb } from '../lib/airports';
 import type { Airline } from '../lib/types';
@@ -103,7 +104,9 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
           {focus && (
             <p className="focus-line">
               <span className="chip">
-                <b className="mono">{focus}</b> {db.byCode.get(focus)?.city}
+                <AirportLink slug={airline.slug} code={focus}>
+                  <b className="mono">{focus}</b> {db.byCode.get(focus)?.city}
+                </AirportLink>
                 <button className="link" aria-label="Clear airport" onClick={() => setFocus(null)}>
                   ×
                 </button>
@@ -152,7 +155,8 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
                       )}
                       <span className="num">{services.reduce((n, s) => n + weeklyFlights(s), 0)}/wk</span>
                       <span className="muted">
-                        {a?.city || a?.name} – {b?.city || b?.name}
+                        <AirportLink slug={airline.slug} code={route.from}>{a?.city || a?.name}</AirportLink> –{' '}
+                        <AirportLink slug={airline.slug} code={route.to}>{b?.city || b?.name}</AirportLink>
                       </span>
                       <span className="muted num">{mix.map((m) => aircraftLabel(m.id)).join(', ') || '—'}</span>
                       <span className="muted small">
@@ -198,7 +202,8 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
                           {route.from} ⇄ {route.to}
                         </td>
                         <td className="cities">
-                          {a?.city || a?.name} – {b?.city || b?.name}
+                          <AirportLink slug={airline.slug} code={route.from}>{a?.city || a?.name}</AirportLink> –{' '}
+                          <AirportLink slug={airline.slug} code={route.to}>{b?.city || b?.name}</AirportLink>
                         </td>
                         <td className="num">{formatDistance(stats.km, airline.units)}</td>
                         <td className="num">{formatDuration(blockMinutes(stats.km, aircraftById(mix[0]?.id)?.cruiseKmh))}</td>

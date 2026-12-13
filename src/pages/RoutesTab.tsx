@@ -1,4 +1,5 @@
 import { useMobile } from '../components/useMobile';
+import { AirportLink } from '../components/AirportLink';
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AirportDb } from '../lib/airports';
 import type { Airline, Per, Route } from '../lib/types';
@@ -257,7 +258,9 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
             </span>
             {focus && (
               <span className="chip">
-                <b className="mono">{focus}</b> {db.byCode.get(focus)?.city}
+                <AirportLink slug={airline.slug} code={focus}>
+                  <b className="mono">{focus}</b> {db.byCode.get(focus)?.city}
+                </AirportLink>
                 <button className="link" aria-label="Clear airport" onClick={() => setFocus(null)}>
                   ×
                 </button>
@@ -303,6 +306,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
                     open={selectedId === r.id && checkedIds.size === 0}
                     checked={checked.has(r.id)}
                     db={db}
+                    slug={airline.slug}
                     units={airline.units}
                     seasons={airline.seasons}
                     onSelect={selectToggle}
@@ -751,11 +755,13 @@ const RouteRow = memo(function RouteRow({
   open,
   checked,
   db,
+  slug,
   units,
   seasons,
   onSelect,
   onCheck,
 }: {
+  slug: string;
   r: Route;
   i: number;
   st: RouteStats | null;
@@ -779,7 +785,8 @@ const RouteRow = memo(function RouteRow({
         {r.from} ⇄ {r.to}
       </td>
       <td className="cities m-hide">
-        {a?.city || a?.name || '?'} – {b?.city || b?.name || '?'}
+        <AirportLink slug={slug} code={r.from}>{a?.city || a?.name || '?'}</AirportLink> –{' '}
+        <AirportLink slug={slug} code={r.to}>{b?.city || b?.name || '?'}</AirportLink>
       </td>
       <td className="num m-hide">{st ? formatDistance(st.km, units) : '–'}</td>
       <td className="num m-hide">{st ? formatDuration(st.minutes) : '–'}</td>

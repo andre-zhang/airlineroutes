@@ -639,7 +639,42 @@ await check('view mode: clicking airport highlights its routes', async () => {
   assert.equal(await page.locator('.view-list tbody tr').count(), 11);
 });
 
+await check('airports: rename, links both ways', async () => {
+  // From a city name in the routes table to the airport page.
+  await page.goto(`${BASE}/northwind-air`);
+  await page.locator('tr.route-row', { hasText: 'LHR ⇄ HND' }).locator('a.ap-link', { hasText: 'Tokyo' }).click();
+  await page.waitForURL(`${BASE}/northwind-air/airports/HND`);
+  await page.locator('.airport-page').waitFor();
+  assert.equal(await page.locator('.editor-panel').count(), 0);
+  // Rename it: name and city, not code or place.
+  await page.getByLabel('Airport name').fill('Haneda Intl');
+  await page.getByLabel('City').fill('Tokyo Bay');
+  await page.locator('.airport-page h1', { hasText: 'Haneda Intl' }).waitFor();
+  await saved();
+  const saved1 = (await api('northwind-air')).airportNames;
+  assert.deepEqual(saved1, { HND: { name: 'Haneda Intl', city: 'Tokyo Bay' } });
+  // Routes serving it link to the route editor.
+  await page.locator('.airport-page tbody a', { hasText: 'LHR ⇄ HND' }).click();
+  await page.waitForURL((u) => u.pathname === '/northwind-air');
+  await page.locator('tr.route-row.open', { hasText: 'LHR ⇄ HND' }).waitFor();
+  assert.match(await page.locator('tr.route-row', { hasText: 'LHR ⇄ HND' }).innerText(), /Tokyo Bay/);
+  // The list, and clearing a name goes back to the original.
+  await page.getByRole('link', { name: 'Airports' }).click();
+  assert.ok((await page.locator('table.airports tbody tr').count()) >= 10);
+  await page.locator('table.airports tbody tr', { hasText: 'HND' }).click();
+  await page.waitForURL(`${BASE}/northwind-air/airports/HND`);
+  await page.getByLabel('City').fill('');
+  await page.getByLabel('Airport name').fill('');
+  await page.locator('.airport-page h1', { hasText: 'Haneda' }).waitFor();
+  await page.waitForFunction(async (u) => JSON.stringify((await (await fetch(u)).json()).airportNames) === '{}', `${BASE}/api/airlines/northwind-air`);
+  // Board's city names link here too.
+  await page.goto(`${BASE}/northwind-air/board/LHR`);
+  await page.locator('.board td.b-city a.ap-link', { hasText: 'Tokyo' }).first().click();
+  await page.waitForURL(`${BASE}/northwind-air/airports/HND`);
+});
+
 await check('persistence across reload', async () => {
+  await page.goto(`${BASE}/northwind-air/view`);
   await page.reload();
   await page.waitForFunction(() => document.querySelectorAll('.map .arc').length === 11);
   await page.goto(`${BASE}/northwind-air`);
@@ -742,7 +777,12 @@ await check('phone: view-first layout, editing behind menus', async () => {
   await m.getByRole('link', { name: 'Boards' }).click();
   await m.locator('.board tbody tr').first().waitFor();
   await noOverflow('board');
-  await m.locator('.board tbody tr').first().click();
+  // The city opens the airport; the rest of the row opens the flight.
+  await m.locator('.board tbody tr td.b-city a.ap-link').first().click();
+  await m.locator('.airport-page').waitFor();
+  await noOverflow('airport page');
+  await m.goBack();
+  await m.locator('.board tbody tr td.flt').first().click();
   await m.locator('.flight-head').waitFor();
   await noOverflow('flight page');
   // Rotations start on a single day.
