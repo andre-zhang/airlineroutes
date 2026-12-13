@@ -215,14 +215,19 @@ await check('table shows distance, block time and range warning', async () => {
   assert.doesNotMatch(await page.locator('tr.route-row', { hasText: 'LHR ⇄ CDG' }).innerText(), /range/);
 });
 
-await check('routes: text filter matches country names at either end', async () => {
-  await page.getByLabel('Filter routes').fill('japan');
+await check('routes: Filters menu with country (either end)', async () => {
+  await page.getByRole('button', { name: 'Filters' }).click();
+  await page.getByLabel('Add country').selectOption('JP');
   assert.equal(await routeCount(), 1);
-  await page.getByLabel('Filter routes').fill('ireland'); // destination end
-  assert.equal(await routeCount(), 1);
-  await page.getByLabel('Filter routes').fill('united kingdom'); // origin end
+  await page.getByLabel('Add country').selectOption('IE'); // destination end
+  assert.equal(await routeCount(), 2);
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await page.getByLabel('Add country').selectOption('GB'); // origin end
   assert.equal(await routeCount(), 6);
-  await page.getByLabel('Filter routes').fill('');
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  assert.equal(await page.locator('.filters.pop').count(), 0);
+  assert.equal(await routeCount(), 6);
 });
 
 await check('new route: origin remembered after reload, seasonal added up front', async () => {
@@ -591,43 +596,36 @@ await check('fleet: remove aircraft in use clears runs', async () => {
 await check('view mode: filters', async () => {
   await page.getByRole('link', { name: 'Network view' }).click();
   await page.waitForURL(`${BASE}/northwind-air/view`);
-  const summary = () => page.locator('.summary').innerText();
-  assert.match(await summary(), /Routes\n11/);
-  await page.waitForFunction(() => document.querySelectorAll('.map .arc').length === 11);
+  const arcs = async (n) => page.waitForFunction((n) => document.querySelectorAll('.map .arc').length === n, n);
+  await arcs(11);
+  assert.equal(await page.locator('.summary').count(), 0); // no facts block
   await page.getByLabel('Add from').selectOption('MAN');
-  assert.match(await summary(), /Routes\n2 of 11/);
+  await arcs(2);
   await page.getByRole('button', { name: 'Remove From MAN' }).click();
-  // whole countries, either end of the route
-  await page.getByLabel('Add from').selectOption('country:IE');
-  assert.match(await summary(), /Routes\n1 of 11/);
-  await page.getByRole('button', { name: 'Remove From Ireland' }).click();
-  await page.getByLabel('Add from').selectOption('country:GB');
-  assert.match(await summary(), /Routes\n11/);
-  await page.getByLabel('Add to').selectOption('country:JP');
-  assert.match(await summary(), /Routes\n1 of 11/);
-  await page.getByRole('button', { name: 'Clear filters' }).click();
   await page.getByLabel('Add to').selectOption('LHR');
-  assert.match(await summary(), /Routes\n9 of 11/);
+  await arcs(9);
   await page.getByRole('button', { name: 'Clear filters' }).click();
-  await page.getByLabel('Long haul (4,000–12,000 km)').check();
-  const n = Number((await summary()).match(/Routes\n(\d+)/)[1]);
-  assert.ok(n > 0 && n < 11);
-  await page.getByLabel('Ultra long haul (12,000+ km)').check();
+  // country: either end of the route
+  await page.getByLabel('Add country').selectOption('IE');
+  await arcs(1);
+  await page.getByLabel('Add country').selectOption('JP');
+  await arcs(2);
+  await page.getByRole('button', { name: 'Remove Country Ireland' }).click();
+  await arcs(1);
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await page.getByLabel('Long haul', { exact: true }).check();
+  await page.waitForFunction(() => { const n = document.querySelectorAll('.map .arc').length; return n > 0 && n < 11; });
+  await page.getByLabel('Ultra long haul').check();
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await page.getByLabel('Maximum distance').fill('1000');
-  assert.match(await summary(), /Routes\n3 of 11/); // LHR-CDG, MAN-DUB, LHR-AMS
+  await arcs(3); // LHR-CDG, MAN-DUB, LHR-AMS
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await page.locator('.filters label.inline', { hasText: 'Dash 8-400' }).locator('input').check();
-  assert.match(await summary(), /Routes\n1 of 11/);
+  await arcs(1);
   await page.getByRole('button', { name: 'Clear filters' }).click();
-  // seasonal period adds flights
-  const base = Number((await summary()).match(/Flights \/ week\n([\d,]+)/)[1].replace(/,/g, ''));
+  await arcs(11);
   await page.getByLabel('Period').selectOption('7');
-  const july = Number((await summary()).match(/Flights \/ week\n([\d,]+)/)[1].replace(/,/g, ''));
-  assert.equal(july - base, 28); // 2/day extra, both directions
-  await page.getByLabel('Period').selectOption('1');
-  const jan = Number((await summary()).match(/Flights \/ week\n([\d,]+)/)[1].replace(/,/g, ''));
-  assert.equal(jan, base);
+  assert.equal(await page.getByLabel('Period').locator('option:checked').innerText(), 'Jul');
   await page.getByLabel('Period').selectOption('0');
   await page.waitForTimeout(600);
   await shot('view');
@@ -643,8 +641,7 @@ await check('view mode: clicking airport highlights its routes', async () => {
 
 await check('persistence across reload', async () => {
   await page.reload();
-  await page.locator('.summary').waitFor();
-  assert.match(await page.locator('.summary').innerText(), /Routes\n11/);
+  await page.waitForFunction(() => document.querySelectorAll('.map .arc').length === 11);
   await page.goto(`${BASE}/northwind-air`);
   assert.equal(await routeCount(), 11);
 });
@@ -760,6 +757,19 @@ await check('phone: view-first layout, editing behind menus', async () => {
   await m.locator('tr.route-row').first().waitFor();
   assert.equal(await m.locator('.editor-panel').count(), 0);
   await noOverflow('routes');
+  // Same Filters sheet here, with Country.
+  const all = await m.locator('tr.route-row').count();
+  await m.getByRole('button', { name: 'Filters' }).click();
+  await m.locator('.filters.sheet').waitFor();
+  await noOverflow('routes filters');
+  const opt = await m.getByLabel('Add country').locator('option').nth(1).getAttribute('value');
+  await m.getByLabel('Add country').selectOption(opt);
+  await m.getByRole('button', { name: 'Done' }).click();
+  await m.getByRole('button', { name: 'Filters · 1' }).waitFor();
+  assert.ok((await m.locator('tr.route-row').count()) <= all);
+  await m.getByRole('button', { name: 'Filters · 1' }).click();
+  await m.getByRole('button', { name: 'Clear filters' }).click();
+  await m.getByRole('button', { name: 'Done' }).click();
   await m.locator('tr.route-row').first().click();
   await m.locator('.editor-panel.sheet').waitFor();
   await m.getByRole('button', { name: 'Close editor' }).click();

@@ -22,7 +22,7 @@ Production: `npm run build && npm start`.
 
   The `airlines` table is created automatically. Existing JSON files are not imported.
 
-Each airline lives at `/<slug>`; `/<slug>/view` is the network view. Its filters' From and To take airports or whole countries (a route matches in either direction).
+Each airline lives at `/<slug>`; `/<slug>/view` is the network view. Its Filters menu (period, from, to, country, aircraft, length) is the same one the Routes tab opens from its Filters button; a country matches a route at either end.
 
 ## Deploying to Vercel
 
@@ -34,7 +34,7 @@ The API runs as a serverless function (`api/index.js`), and `vercel.json` routes
 - All editing happens in the side panel (drag its left edge to resize). With nothing selected it shows the New route form: the origin remembers the last one you used; set flights, per-flight aircraft and seasonal extras, then Add route. Enter in To, then Enter again, adds it.
 - Click a route in the table or map to edit it in the same panel; "+ New route" goes back to the form.
 - Click a city on the map to highlight its routes; click it again or the map background to clear.
-- Above the routes table, the text filter matches codes, cities, countries (either end of the route) and aircraft.
+- Above the routes table: a text filter (codes, cities, countries, aircraft) and the Filters menu.
 - Batch edit: tick routes in the table; the panel switches to batch actions.
 - Undo/redo: Ctrl+Z / Ctrl+Shift+Z.
 

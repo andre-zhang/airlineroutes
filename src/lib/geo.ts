@@ -56,8 +56,8 @@ export function haul(km: number): Haul {
   return 'ultra';
 }
 export const HAUL_LABEL: Record<Haul, string> = {
-  short: 'Short haul (< 1,500 km)',
-  medium: 'Medium haul (1,500–4,000 km)',
-  long: 'Long haul (4,000–12,000 km)',
-  ultra: 'Ultra long haul (12,000+ km)',
+  short: 'Short haul',
+  medium: 'Medium haul',
+  long: 'Long haul',
+  ultra: 'Ultra long haul',
 };

@@ -4,6 +4,7 @@ import type { AirportDb } from '../lib/airports';
 import type { Airline, Per, Route } from '../lib/types';
 import type { Update } from './AirlinePage';
 import { RouteMap } from '../components/RouteMap';
+import { EMPTY_FILTERS, FilterFields, filterCount, matchesFilters, type Filters } from '../components/RouteFilters';
 import { useRowLimit } from '../components/useRowLimit';
 import { AirportInput, type AirportInputHandle } from '../components/AirportInput';
 import { AircraftSelect, FrequencyInput, ServiceEditor } from '../components/ServiceEditor';
@@ -73,6 +74,9 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
   const [focus, setFocus] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState('');
+  const [f, setF] = useState<Filters>(EMPTY_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const nFilters = filterCount(f);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'added', dir: -1 });
   const panel = usePanelWidth();
   const mobile = useMobile();
@@ -98,6 +102,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
     const q = filter.trim().toLowerCase();
     let list = airline.routes.map((r, i) => ({ r, i }));
     if (focus) list = list.filter(({ r }) => r.from === focus || r.to === focus);
+    if (nFilters) list = list.filter(({ r }) => matchesFilters(r, f, airline, db));
     if (q) {
       list = list.filter(({ r }) => {
         const a = db.byCode.get(r.from);
@@ -119,10 +124,10 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
       const b = val(y);
       return (a < b ? -1 : a > b ? 1 : 0) * sort.dir;
     });
-  }, [airline.routes, filter, focus, sort, stats, db]);
+  }, [airline, filter, f, nFilters, focus, sort, stats, db]);
 
   const selIndex = selectedId ? rows.findIndex(({ r }) => r.id === selectedId) + 1 : 0;
-  const rowLimit = useRowLimit(rows.length, `${filter}|${focus}|${sort.key}|${sort.dir}`, selIndex);
+  const rowLimit = useRowLimit(rows.length, `${filter}|${JSON.stringify(f)}|${focus}|${sort.key}|${sort.dir}`, selIndex);
 
 
   const totals = useMemo(() => {
@@ -230,7 +235,26 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
 
         <section className="panel">
           <div className="table-head">
-            <input className="filter" placeholder="Filter: city, country, aircraft…" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter routes" />
+            <input className="filter" placeholder="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter routes" />
+            <span className="filters-anchor">
+              <button type="button" className={nFilters ? 'primary' : ''} aria-expanded={filtersOpen} onClick={() => setFiltersOpen((o) => !o)}>
+                Filters{nFilters ? ` · ${nFilters}` : ''}
+              </button>
+              {filtersOpen && (
+                <>
+                  <div className="m-scrim pop-scrim" onClick={() => setFiltersOpen(false)} />
+                  <aside className={`filters ${mobile ? 'sheet' : 'pop'}`} aria-label="Filters">
+                    <div className="sheet-head">
+                      <b>Filters</b>
+                      <button type="button" className="primary" onClick={() => setFiltersOpen(false)}>
+                        Done
+                      </button>
+                    </div>
+                    <FilterFields f={f} onChange={setF} airline={airline} db={db} />
+                  </aside>
+                </>
+              )}
+            </span>
             {focus && (
               <span className="chip">
                 <b className="mono">{focus}</b> {db.byCode.get(focus)?.city}
@@ -240,7 +264,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
               </span>
             )}
             <span className="muted">
-              {(filter.trim() || focus) && rows.length !== airline.routes.length ? `${rows.length} shown · ` : ''}
+              {''}
               {airline.routes.length} routes · {totals.airports} airports · {totals.flights.toLocaleString()} flights/wk ·{' '}
               {totals.seats.toLocaleString()} seats/wk
             </span>
