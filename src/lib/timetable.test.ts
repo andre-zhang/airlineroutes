@@ -207,14 +207,15 @@ describe('schedule optimiser', () => {
 });
 
 describe('turnarounds and the repeating week', () => {
-  it('turns round in deplaning plus boarding time, by size', async () => {
+  it('turns round in 35 min under 100 seats, 50 for 100-200, 70 over 200', async () => {
     const { minTurn } = await import('./timetable');
-    expect(groundTimes('dash8-400')).toEqual({ board: 15, deplane: 10 });
-    expect(minTurn('dash8-400')).toBe(25);
-    expect(minTurn('e195')).toBe(40);
-    expect(minTurn('a220-300')).toBe(40);
-    expect(minTurn('b757-200')).toBe(40);
-    expect(minTurn('b787-9')).toBe(55);
+    expect(groundTimes('dash8-400')).toEqual({ board: 25, deplane: 10 });
+    expect(minTurn('dash8-400')).toBe(35);
+    expect(minTurn('e195')).toBe(50);
+    expect(minTurn('a220-300')).toBe(50);
+    expect(minTurn('b757-200')).toBe(50);
+    expect(minTurn('b787-9')).toBe(70);
+    expect(minTurn('a321neo')).toBe(70);
     expect(groundTimes('a340-600')).toEqual({ board: 45, deplane: 25 });
     expect(minTurn('a340-600')).toBe(70);
   });

@@ -16,7 +16,7 @@
 
 import { aircraftById } from './aircraft';
 import type { Airport, AirportDb } from './airports';
-import { airMinutes, bearing, climbAllowance, distanceKm, DEFAULT_CRUISE_KMH, TAXI_IN, TAXI_OUT } from './geo';
+import { airMinutes, bearing, BLOCK_BUFFER, climbAllowance, distanceKm, DEFAULT_CRUISE_KMH, TAXI_IN, TAXI_OUT } from './geo';
 import { aircraftMix, pairKey } from './schedule';
 import { mod, offsetOnDate, tzOffset, weekday, type YMD } from './time';
 import type { Airline, Retime, Route, RunTime, Season, Service } from './types';
@@ -109,19 +109,18 @@ export function directionalBlock(km: number, aircraftId: string, brg: number): n
   const wind = 1 - 0.06 * Math.sin((brg * Math.PI) / 180) * Math.min(1, km / 2000);
   const cruiseAir = airMinutes(km, cruise) - climbAllowance(cruise);
   const air = cruiseAir * wind + climbAllowance(cruise);
-  return Math.max(25, Math.round((TAXI_OUT + air + TAXI_IN) / 5) * 5);
+  return Math.max(35, Math.round((TAXI_OUT + air + TAXI_IN + BLOCK_BUFFER) / 5) * 5);
 }
 
 /**
- * Time at the gate either side of a flight, by size (seats): boarding before
- * pushback and deplaning after arrival.
- *   under 100: board 15, deplane 10 · 100–200: 25, 15 · 201–300: 35, 20 · over 300: 45, 25
+ * Time at the gate either side of a flight, by size (seats): deplaning after
+ * arrival and boarding before departure. Together they are the turnaround:
+ *   under 100: 35 min · 100–200: 50 min · over 200: 70 min
  */
 export function groundTimes(aircraftId: string): { board: number; deplane: number } {
   const seats = aircraftById(aircraftId)?.seats ?? 150;
-  if (seats < 100) return { board: 15, deplane: 10 };
-  if (seats <= 200) return { board: 25, deplane: 15 };
-  if (seats <= 300) return { board: 35, deplane: 20 };
+  if (seats < 100) return { board: 25, deplane: 10 };
+  if (seats <= 200) return { board: 35, deplane: 15 };
   return { board: 45, deplane: 25 };
 }
 

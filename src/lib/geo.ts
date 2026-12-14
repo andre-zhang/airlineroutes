@@ -37,6 +37,8 @@ export const DEFAULT_CRUISE_KMH = 840;
 /** Taxi from the gate to the runway, and from the runway to the gate. */
 export const TAXI_OUT = 10;
 export const TAXI_IN = 10;
+/** Schedule padding on every flight. */
+export const BLOCK_BUFFER = 10;
 /** Climbing and descending take longer than cruising the same distance. */
 export const climbAllowance = (cruiseKmh: number) => (cruiseKmh < 700 ? 8 : 12);
 
@@ -46,10 +48,10 @@ export function airMinutes(km: number, cruiseKmh: number = DEFAULT_CRUISE_KMH): 
   return ((km * routing) / (cruiseKmh * 0.92)) * 60 + climbAllowance(cruiseKmh);
 }
 
-/** Block time, gate to gate: taxi out, the flight, taxi in. */
+/** Block time, gate to gate: taxi out, the flight, taxi in, buffer. */
 export function blockMinutes(km: number, cruiseKmh: number = DEFAULT_CRUISE_KMH): number {
   if (!(km > 0)) return 0;
-  return Math.round(TAXI_OUT + airMinutes(km, cruiseKmh) + TAXI_IN);
+  return Math.round(TAXI_OUT + airMinutes(km, cruiseKmh) + TAXI_IN + BLOCK_BUFFER);
 }
 
 export function formatDuration(minutes: number): string {

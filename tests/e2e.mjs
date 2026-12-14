@@ -369,7 +369,7 @@ await check('map: arcs, airports and tooltip', async () => {
   });
   await hit.dispatchEvent('mousemove', { clientX: pt.x, clientY: pt.y, bubbles: true });
   await page.locator('.tooltip', { hasText: 'LHR ⇄ JFK' }).waitFor();
-  assert.match(await page.locator('.tooltip').innerText(), /7h 33m B777-300ER/);
+  assert.match(await page.locator('.tooltip').innerText(), /7h 43m B777-300ER/);
   await page.getByRole('button', { name: 'Close editor' }).click();
   await hit.dispatchEvent('click');
   await page.locator('.editor-panel .panel-title', { hasText: 'LHR ⇄ JFK' }).waitFor();
