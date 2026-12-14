@@ -8,7 +8,7 @@
 import type { AirportDb } from './airports';
 import { aircraftById } from './aircraft';
 import { fleetKey, parseFleetKey } from './cabins';
-import { gapFor, hash, homeZone, minTurn, operatesOn, rng, routeLegs, svcKey, timetable, type Leg } from './timetable';
+import { arrivalSlip, gapFor, hash, homeZone, minTurn, operatesOn, rng, routeLegs, svcKey, timetable, type Leg } from './timetable';
 import { addDays, mod, offsetOnDate, weekday, type YMD } from './time';
 import type { Airline, Retime, Route, RotationAircraft, RotationSnapshot, RunShift } from './types';
 
@@ -20,6 +20,8 @@ interface Inst {
   day: number;
   dep: number; // UTC minutes from the week's Monday 00:00 UTC
   arr: number;
+  /** Extra minutes this arrival can land later in other seasons (see arrivalSlip). */
+  slip: number;
 }
 
 interface Plane {
@@ -36,11 +38,12 @@ export function rotationWeek(month: number, year = new Date().getFullYear()): YM
 /** The week's departures of one leg, in UTC minutes from Monday 00:00 UTC. */
 function legInstances(leg: Leg, airline: Airline, db: AirportDb, monday: YMD, out: Inst[] = []): Inst[] {
   const tz = db.byCode.get(leg.from)!.tz;
+  const tzTo = db.byCode.get(leg.to)!.tz;
   for (let d = 0; d < 7; d++) {
     const date = addDays(monday, d);
     if (!operatesOn(leg, date, airline.seasons)) continue;
     const dep = d * 1440 + leg.dep - offsetOnDate(tz, date.y, date.m, date.d);
-    out.push({ id: `${leg.num}@${d}`, leg, day: d, dep, arr: dep + leg.block });
+    out.push({ id: `${leg.num}@${d}`, leg, day: d, dep, arr: dep + leg.block, slip: arrivalSlip(tz, tzTo, date) });
   }
   return out;
 }
@@ -130,7 +133,7 @@ function rotateType(list: Inst[], off: number): Plane[] {
       seen.add(i);
       loop.push({ inst: i, u });
       const n = next.get(i);
-      if (n) u += i.leg.block + minTurn(i.leg.aircraft) + mod(n.dep - ready(i), WEEK);
+      if (n) u += ready(i) - i.dep + mod(n.dep - ready(i), WEEK);
     }
     const weeks = Math.max(1, Math.round((u - loop[0].u) / WEEK));
     const mine: Plane[] = Array.from({ length: weeks }, () => ({ legs: [] }));
@@ -156,7 +159,8 @@ function rotateType(list: Inst[], off: number): Plane[] {
 // the air (or turning) as the week starts. Aircraft are pooled across routes,
 // so a jet back from London can go straight out to Miami.
 
-const ready = (i: Inst) => i.arr + minTurn(i.leg.aircraft);
+// Turned round and ready to go, in the latest-landing week of the year.
+const ready = (i: Inst) => i.arr + i.slip + minTurn(i.leg.aircraft);
 
 /**
  * The count is the same whenever the week is taken to start, but the search
@@ -473,7 +477,7 @@ export function registrationCountry(airline: Airline, db: AirportDb): string {
 }
 
 /** Bump when generated times change, so saved rotations show as out of date. */
-const SCHEDULE_VERSION = 8;
+const SCHEDULE_VERSION = 9;
 
 export function rotationSignature(airline: Airline): string {
   return String(hash(JSON.stringify([SCHEDULE_VERSION, retimeWindow(airline), airline.cabins || {}, airline.routes, airline.seasons, airline.hubs, airline.iata, airline.retime || {}])));

@@ -220,6 +220,29 @@ describe('turnarounds and the repeating week', () => {
     expect(minTurn('a340-600')).toBe(70);
   });
 
+  it('connections made in a summer week still turn round in time in winter', async () => {
+    const { weekInstances, rotationWeek, optimiseRetime } = await import('./rotations');
+    const S = (count: number, ac: string) => svc(count, 'day', ac);
+    // Toronto changes its clocks, Beijing doesn't: winter arrivals in Beijing land an hour later.
+    let al = airline([route('YYZ', 'PKX', S(2, 'b787-9')), route('PKX', 'YVR', S(1, 'b787-9')), route('YYZ', 'YVR', S(3, 'b787-9')), route('YYZ', 'LHR', S(2, 'b787-9'))]);
+    al = { ...al, retime: optimiseRetime(al, db, 5, 1500) };
+    const snap = buildRotations(al, db, 5);
+    let n = 0;
+    for (const m of [1, 5, 12]) {
+      const insts = new Map(weekInstances(al, db, rotationWeek(m, 2026)).map((i) => [i.id, i]));
+      for (const a of snap.aircraft)
+        for (let k = 0; k + 1 < a.legs.length; k++) {
+          const x = insts.get(a.legs[k])!;
+          const y = insts.get(a.legs[k + 1])!;
+          let gap = y.dep - x.arr;
+          while (gap < -3000) gap += 10080;
+          expect(gap).toBeGreaterThanOrEqual(minTurn(a.type));
+          n++;
+        }
+    }
+    expect(n).toBeGreaterThan(30);
+  });
+
   it('every jet flies a connected week, turns round in time, and is the jet that lands into Monday', async () => {
     const { minTurn } = await import('./timetable');
     const { weekInstances, rotationWeek, minFleet, optimiseRetime } = await import('./rotations');
@@ -361,8 +384,8 @@ describe('multi-leg trips', () => {
     const yvr = route('YVR', 'PVG', S(1, 'b787-9'));
     const base = { ...airline([yyz, yvr]), hubs: ['YYZ', 'YVR'], retimeWindow: 240 };
     // Swap the PVG departures: PVG–YYZ leaves before the Toronto jet has turned
-    // round (the Vancouver jet, in first, takes it), PVG–YVR a little later.
-    const found: Airline = { ...base, retime: { [yyz.id]: { 'base|0': { ret: -120 } }, [yvr.id]: { 'base|0': { ret: 60 } } } };
+    // round (the Vancouver jet, in first, takes it), PVG–YVR later.
+    const found: Airline = { ...base, retime: { [yyz.id]: { 'base|0': { ret: -120 } }, [yvr.id]: { 'base|0': { dep: -60, ret: 180 } } } };
     const wk = weekInstances(found, db, rotationWeek(7));
     const W0 = 7 * 1440;
     const out = wk.find((i) => i.leg.from === 'YYZ' && i.day === 2)!;

@@ -181,6 +181,32 @@ interface Ctx {
   skew: number;
 }
 
+const diffCache = new Map<string, number>();
+/** The most B's clock is ever ahead of A's over the year, in minutes. */
+function maxClockDiff(tzA: string, tzB: string): number {
+  const key = `${tzA}|${tzB}`;
+  let s = diffCache.get(key);
+  if (s === undefined) {
+    s = -Infinity;
+    for (let w = 0; w < 53; w++) {
+      const t = Date.UTC(PLAN.y, 0, 1 + w * 7, 12);
+      s = Math.max(s, tzOffset(tzB, t) - tzOffset(tzA, t));
+    }
+    diffCache.set(key, s);
+  }
+  return s;
+}
+
+/**
+ * How much later (local at B) an A→B flight with fixed local times can land
+ * at some point in the year than it does on `date`: Toronto–Beijing lands an
+ * hour later in winter. Connections out of B allow for it, so an aircraft
+ * plan made for one week holds all year.
+ */
+export function arrivalSlip(tzA: string, tzB: string, date: YMD): number {
+  return maxClockDiff(tzA, tzB) - (offsetOnDate(tzB, date.y, date.m, date.d) - offsetOnDate(tzA, date.y, date.m, date.d));
+}
+
 const skewCache = new Map<string, number>();
 /** How much later than on the planning date (July) an A→B arrival can land, local at B, over the year. */
 function clockSkew(tzA: string, tzB: string): number {
