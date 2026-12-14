@@ -16,8 +16,9 @@ const ViewMode = lazy(() => import('./ViewMode').then((m) => ({ default: m.ViewM
 const AirportsTab = lazy(() => import('./AirportsTab').then((m) => ({ default: m.AirportsTab })));
 const RotationsTab = lazy(() => import('./RotationsTab').then((m) => ({ default: m.RotationsTab })));
 const FlightPage = lazy(() => import('./FlightPage').then((m) => ({ default: m.FlightPage })));
+const AircraftPage = lazy(() => import('./AircraftPage').then((m) => ({ default: m.AircraftPage })));
 
-export type Tab = 'routes' | 'fleet' | 'seasons' | 'details' | 'view' | 'board' | 'rotations' | 'flight' | 'airports';
+export type Tab = 'routes' | 'fleet' | 'seasons' | 'details' | 'view' | 'board' | 'rotations' | 'flight' | 'airports' | 'aircraft';
 /** record: false keeps the change out of undo history (e.g. generated data). */
 export type Update = (fn: (a: Airline) => Airline, opts?: { record?: boolean }) => void;
 
@@ -404,6 +405,7 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
       {tab === 'rotations' && <RotationsTab airline={airline} db={db} update={update} />}
       {tab === 'airports' && <AirportsTab airline={airline} db={db} update={update} code={arg} />}
       {tab === 'flight' && <FlightPage airline={airline} db={db} num={Number(arg)} />}
+      {tab === 'aircraft' && <AircraftPage airline={airline} db={db} tail={decodeURIComponent(arg || '')} />}
       </Suspense>
     </div>
   );

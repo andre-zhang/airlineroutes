@@ -591,3 +591,8 @@ export function tailNeighbours(snapshot: RotationSnapshot | undefined, num: numb
   const prev = i > 0 ? a.legs[i - 1] : (a.prev ?? a.legs[a.legs.length - 1]);
   return { tail: a.tail, type: a.type, prev: prev === id ? undefined : prev, next: next === id ? undefined : next };
 }
+
+/** The aircraft with a registration, if the snapshot has it. */
+export function aircraftByTail(snapshot: RotationSnapshot | undefined, tail: string): RotationAircraft | undefined {
+  return snapshot?.aircraft.find((a) => a.tail === tail);
+}

@@ -9,18 +9,18 @@ const fleetLabel = (key: string) => {
   return aircraftLabel(type) + (kind === 'premium' ? ' · Premium heavy' : '');
 };
 import { MONTHS } from '../lib/schedule';
-import { addDays, DAYS, hhmm, mod, offsetOnDate, type YMD } from '../lib/time';
-import { airlineCode, arrivalLocal, homeZone } from '../lib/timetable';
+import { addDays, DAYS, hhmm, mod, offsetOnDate } from '../lib/time';
+import { airlineCode, homeZone } from '../lib/timetable';
 import { MAX_WINDOW, peakMonth, retimeWindow, rotationSignature, rotationWeek, weekInstances } from '../lib/rotations';
 import type { Airline, RotationAircraft } from '../lib/types';
 import type { Update } from './AirlinePage';
 import { linkHandler, navigate } from '../router';
+import { aircraftHref } from '../components/AircraftBits';
 import { isMobile } from '../components/useMobile';
 import type { OptimiseMessage, OptimiseRequest } from '../lib/optimise.worker';
 
 /** How long Update searches for better departure times. */
 const OPTIMISE_MS = 20000;
-import { Clock, displayMinutes, TimeToggle, useTimeMode } from '../components/Time';
 
 const WEEK = 7 * 1440;
 type Inst = ReturnType<typeof weekInstances>[number];
@@ -30,7 +30,6 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
   const [month, setMonth] = useState(() => snap?.month || peakMonth(airline));
   const [busy, setBusy] = useState(false);
   const [scale, setScale] = useState<number>(() => (isMobile() ? 0 : -1)); // -1 week, 0-6 a single day (phones start on a day)
-  const [open, setOpen] = useState<string | null>(null);
   const [typeFilter, setTypeFilter] = useState(''); // a fleet key, or '' for every type
   const [windowText, setWindowText] = useState(() => String(retimeWindow(airline)));
   const stale = !!snap && (snap.signature !== rotationSignature(airline) || snap.month !== month);
@@ -218,14 +217,10 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
           </div>
           <Gantt
             airline={airline}
-            db={db}
             aircraft={shown}
             insts={view.insts}
             off={view.off}
-            monday={view.monday}
             scale={scale}
-            open={open}
-            onToggle={(t) => setOpen((o) => (o === t ? null : t))}
           />
         </>
       )}
@@ -235,24 +230,16 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
 
 function Gantt({
   airline,
-  db,
   aircraft,
   insts,
   off,
-  monday,
   scale,
-  open,
-  onToggle,
 }: {
   airline: Airline;
-  db: AirportDb;
   aircraft: RotationAircraft[];
   insts: Map<string, Inst>;
   off: number;
-  monday: YMD;
   scale: number;
-  open: string | null;
-  onToggle: (tail: string) => void;
 }) {
   const code = airlineCode(airline);
   const [rs, re] = scale < 0 ? [0, WEEK] : [scale * 1440, (scale + 1) * 1440];
@@ -278,14 +265,6 @@ function Gantt({
   // of the chart, with spacers standing in for the rest.
   const scroller = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 900 });
-  const [legsH, setLegsH] = useState(0);
-  const legsObs = useRef<ResizeObserver | null>(null);
-  const legsRef = (el: HTMLDivElement | null) => {
-    legsObs.current?.disconnect();
-    if (!el) return;
-    legsObs.current = new ResizeObserver(() => setLegsH(el.offsetHeight));
-    legsObs.current.observe(el);
-  };
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
@@ -306,16 +285,15 @@ function Gantt({
     };
   }, []);
   const layout = useMemo(() => {
-    // Offsets of each aircraft's block (type heading, row, open flight list) below the time axis.
+    // Offsets of each aircraft's row below the time axis.
     const tops: number[] = [];
     let y = 0;
-    aircraft.forEach((ac) => {
+    aircraft.forEach(() => {
       tops.push(y);
       y += ROW_H;
-      if (open === ac.tail) y += legsH;
     });
     return { tops, total: y };
-  }, [aircraft, open, legsH]);
+  }, [aircraft]);
   const overscan = 800;
   const lo = Math.max(0, view.top - HEAD_H - overscan);
   const hi = view.top + view.height + overscan;
@@ -345,15 +323,15 @@ function Gantt({
         const prevOf = (x: RotationAircraft) => (x.prev ? insts.get(x.prev) : undefined);
         return (
           <Fragment key={ac.tail}>
-            <div className={`g-row${open === ac.tail ? ' open' : ''}`}>
-              <button type="button" className="g-label" onClick={() => onToggle(ac.tail)} aria-expanded={open === ac.tail}>
+            <div className="g-row">
+              <a className="g-label" href={aircraftHref(airline.slug, ac.tail)} onClick={linkHandler(aircraftHref(airline.slug, ac.tail))}>
                 <span className="mono">{ac.tail}</span>
                 <span className="g-actype" title={aircraftLabel(ac.type) + (ac.cabin === 'premium' ? ' · Premium heavy' : '')}>
                   {aircraftLabel(ac.type)}
                   {ac.cabin === 'premium' ? ' · Premium' : ''}
                 </span>
                 <span className="muted g-hours">{(ac.blockMinutes / 7 / 60).toFixed(1)}h</span>
-              </button>
+              </a>
               <div className="g-track" style={grid}>
                 {[...(prevOf(ac) ? [{ inst: prevOf(ac)!, wrap: true }] : []), ...legs.map((inst) => ({ inst, wrap: false }))].map(({ inst, wrap }) => {
                   const start = mod(inst.dep + off, WEEK);
@@ -381,11 +359,6 @@ function Gantt({
                 })}
               </div>
             </div>
-            {open === ac.tail && (
-              <div ref={legsRef} className="tail-legs-wrap">
-                <TailLegs airline={airline} db={db} legs={legs} monday={monday} />
-              </div>
-            )}
           </Fragment>
         );
       })}
@@ -398,65 +371,3 @@ function Gantt({
 // Heights in px, kept in step with .g-row and .g-head in styles.css.
 const ROW_H = 22;
 const HEAD_H = 22;
-
-function TailLegs({ airline, db, legs, monday }: { airline: Airline; db: AirportDb; legs: Inst[]; monday: YMD }) {
-  const [mode] = useTimeMode();
-  const home = homeZone(airline, db);
-  const code = airlineCode(airline);
-  const local = (i: Inst, min: number, tz: string) => displayMinutes(min, tz, mode, home.tz, addDays(monday, i.day));
-  const lSort = useSort(legs, {
-    day: (i) => i.dep,
-    flight: (i) => i.leg.num,
-    route: (i) => `${i.leg.from}${i.leg.to}`,
-    dep: (i) => local(i, i.leg.dep, db.byCode.get(i.leg.from)!.tz),
-    arr: (i) => local(i, arrivalLocal(i.leg, db, addDays(monday, i.day)), db.byCode.get(i.leg.to)!.tz),
-    block: (i) => i.leg.block,
-  });
-  return (
-    <div className="tail-legs">
-      <div className="tt-tools">
-        <TimeToggle homeLabel={home.label} />
-      </div>
-      <div className="scroll-x"><table className="list">
-        <thead>
-          <tr>
-            {lSort.th('day', 'Day')}
-            {lSort.th('flight', 'Flight')}
-            {lSort.th('route', 'Route')}
-            {lSort.th('dep', 'Dep')}
-            {lSort.th('arr', 'Arr')}
-            {lSort.th('block', 'Block', 'num')}
-          </tr>
-        </thead>
-        <tbody>
-          {lSort.sorted.map((i) => {
-            const date = addDays(monday, i.day);
-            const a = db.byCode.get(i.leg.from)!;
-            const b = db.byCode.get(i.leg.to)!;
-            const href = `/${airline.slug}/flight/${i.leg.num}`;
-            return (
-              <tr key={i.id}>
-                <td>{DAYS[i.day]}</td>
-                <td className="mono">
-                  <a href={href} onClick={linkHandler(href)}>
-                    {code} {i.leg.num}
-                  </a>
-                </td>
-                <td className="mono">
-                  {i.leg.from} → {i.leg.to}
-                </td>
-                <td>
-                  <Clock min={displayMinutes(i.leg.dep, a.tz, mode, home.tz, date)} />
-                </td>
-                <td>
-                  <Clock min={displayMinutes(arrivalLocal(i.leg, db, date), b.tz, mode, home.tz, date)} />
-                </td>
-                <td className="num">{hhmm(i.leg.block)}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table></div>
-    </div>
-  );
-}

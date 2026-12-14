@@ -12,11 +12,10 @@ import { linkHandler, navigate } from '../router';
 import { useSort } from '../lib/useSort';
 import type { YMD } from '../lib/time';
 import { cabinOn, cabinTotal } from '../lib/cabins';
+import { CabinBar, TailLink } from '../components/AircraftBits';
 import { RouteMap } from '../components/RouteMap';
 import { daysLabel } from '../components/RouteTimetable';
 import { Clock, TimeToggle, useTimeMode } from '../components/Time';
-
-const CLASS = { j: 'J', w: 'W', y: 'Y' } as const;
 
 export function FlightPage({ airline, db, num }: { airline: Airline; db: AirportDb; num: number }) {
   const [mode] = useTimeMode();
@@ -130,67 +129,46 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
           </div>
 
           <section className="fp-section">
-            <div className="fp-label">Aircraft</div>
+            <div className="fp-label">Aircraft{nb ? ` on ${formatYmd(sel)}` : ''}</div>
             {ac ? (
               <>
                 <div className="fp-ac">
-                  <span className="fp-ac-model">{aircraftLabel(ac.id)}</span>
+                  {nb && <TailLink slug={airline.slug} tail={nb.tail} className="fp-reg mono" />}
+                  <span className={nb ? 'fp-ac-type' : 'fp-ac-model'}>{aircraftLabel(ac.id)}</span>
                   <span className="muted">{ac.manufacturer}</span>
                   {layout?.kind === 'premium' && <span className="tag premium">Premium heavy</span>}
                 </div>
-                {layout?.cabin ? (
-                  <div className="cabin-bar" aria-label={`${cabinTotal(layout.cabin)} seats`}>
-                    {(['j', 'w', 'y'] as const)
-                      .filter((k) => layout.cabin![k])
-                      .map((k) => (
-                        <span key={k} className={`cb-${k}`} style={{ flexGrow: layout.cabin![k] }}>
-                          {CLASS[k]} {layout.cabin![k]}
-                        </span>
-                      ))}
-                  </div>
-                ) : null}
+                {layout?.cabin ? <CabinBar cabin={layout.cabin} /> : null}
                 <div className="muted">{layout?.cabin ? cabinTotal(layout.cabin) : ac.seats} seats</div>
+                {nb ? (
+                  <div className="fp-hops">
+                    {prevHop ? (
+                      <a className="fp-hop" href={prevHop.href} onClick={linkHandler(prevHop.href)} aria-label={`Previous flight ${code} ${prevHop.leg.num}`}>
+                        <span className="fp-hop-dir">‹ Before</span>
+                        <span className="mono strong">{code} {prevHop.leg.num}</span>
+                        <span>{prevHop.leg.from} → {prevHop.leg.to}</span>
+                        <span className="muted">
+                          {formatYmd(prevHop.date)} · lands <Clock min={show(arrivalLocal(prevHop.leg, db, prevHop.date), db.byCode.get(prevHop.leg.to)!.tz, prevHop.date)} />
+                        </span>
+                      </a>
+                    ) : <span />}
+                    {nextHop ? (
+                      <a className="fp-hop fp-hop-next" href={nextHop.href} onClick={linkHandler(nextHop.href)} aria-label={`Next flight ${code} ${nextHop.leg.num}`}>
+                        <span className="fp-hop-dir">After ›</span>
+                        <span className="mono strong">{code} {nextHop.leg.num}</span>
+                        <span>{nextHop.leg.from} → {nextHop.leg.to}</span>
+                        <span className="muted">
+                          {formatYmd(nextHop.date)} · leaves <Clock min={show(nextHop.leg.dep, db.byCode.get(nextHop.leg.from)!.tz, nextHop.date)} />
+                        </span>
+                      </a>
+                    ) : <span />}
+                  </div>
+                ) : (
+                  <p className="muted small">{airline.rotations ? 'Rotations are out of date' : 'No rotations yet'}: press Update in the Rotations tab to assign aircraft.</p>
+                )}
               </>
             ) : (
               <div className="warn-text">Unassigned</div>
-            )}
-          </section>
-
-          <section className="fp-section fp-tail">
-            <div className="fp-label">This aircraft · {formatYmd(sel)}</div>
-            {nb ? (
-              <>
-                <div className="fp-tail-reg">
-                  <span className="mono">{nb.tail}</span>
-                  <span className="muted">{aircraftLabel(nb.type)}</span>
-                </div>
-                <div className="fp-hops">
-                  {prevHop ? (
-                    <a className="fp-hop" href={prevHop.href} onClick={linkHandler(prevHop.href)} aria-label={`Previous flight ${code} ${prevHop.leg.num}`}>
-                      <span className="fp-hop-dir">‹ Before</span>
-                      <span className="mono strong">{code} {prevHop.leg.num}</span>
-                      <span>{prevHop.leg.from} → {prevHop.leg.to}</span>
-                      <span className="muted">
-                        {formatYmd(prevHop.date)} · lands <Clock min={show(arrivalLocal(prevHop.leg, db, prevHop.date), db.byCode.get(prevHop.leg.to)!.tz, prevHop.date)} />
-                      </span>
-                    </a>
-                  ) : <span />}
-                  {nextHop ? (
-                    <a className="fp-hop fp-hop-next" href={nextHop.href} onClick={linkHandler(nextHop.href)} aria-label={`Next flight ${code} ${nextHop.leg.num}`}>
-                      <span className="fp-hop-dir">After ›</span>
-                      <span className="mono strong">{code} {nextHop.leg.num}</span>
-                      <span>{nextHop.leg.from} → {nextHop.leg.to}</span>
-                      <span className="muted">
-                        {formatYmd(nextHop.date)} · leaves <Clock min={show(nextHop.leg.dep, db.byCode.get(nextHop.leg.from)!.tz, nextHop.date)} />
-                      </span>
-                    </a>
-                  ) : <span />}
-                </div>
-              </>
-            ) : (
-              <div className="muted">
-                {airline.rotations ? 'Rotations are out of date' : 'No rotations yet'}: press Update in the Rotations tab to assign aircraft.
-              </div>
             )}
           </section>
 
@@ -220,8 +198,8 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
           )}
 
           <section className="fp-section">
-            <div className="fp-label">Next flights · pick a day</div>
-            <Upcoming days={upcoming} selected={selKey} onSelect={selectDay} row={(d) => {
+            <div className="fp-label">Next flights</div>
+            <Upcoming slug={airline.slug} days={upcoming} selected={selKey} onSelect={selectDay} row={(d) => {
               const arrD = arrivalLocal(leg, db, d);
               const tail = fresh ? tailFor(fresh, leg.num, weekday(d.y, d.m, d.d)) : undefined;
               return { dep: show(leg.dep, a.tz, d), arr: show(arrD, b.tz, d), tail: tail || '' };
@@ -260,7 +238,7 @@ function neighbourDate(db: AirportDb, cur: Leg, d: YMD, other: Leg, otherDay: nu
   return addDays(d, delta);
 }
 
-function Upcoming({ days, row, selected, onSelect }: { days: YMD[]; row: (d: YMD) => { dep: number; arr: number; tail: string }; selected: string; onSelect: (d: YMD) => void }) {
+function Upcoming({ slug, days, row, selected, onSelect }: { slug: string; days: YMD[]; row: (d: YMD) => { dep: number; arr: number; tail: string }; selected: string; onSelect: (d: YMD) => void }) {
   const rows = days.map((d) => ({ d, ...row(d) }));
   const uSort = useSort(rows, {
     date: (r) => ymdString(r.d),
@@ -288,7 +266,7 @@ function Upcoming({ days, row, selected, onSelect }: { days: YMD[]; row: (d: YMD
             <td>
               <Clock min={r.arr} />
             </td>
-            <td className="mono">{r.tail}</td>
+            <td className="mono">{r.tail && <TailLink slug={slug} tail={r.tail} />}</td>
           </tr>
         ))}
       </tbody>

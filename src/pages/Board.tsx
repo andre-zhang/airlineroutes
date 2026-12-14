@@ -10,6 +10,7 @@ import type { Airline } from '../lib/types';
 import { linkHandler, navigate } from '../router';
 import { Clock, TimeToggle, useTimeMode } from '../components/Time';
 import { useSort } from '../lib/useSort';
+import { TailLink } from '../components/AircraftBits';
 
 
 /** An airport's departures or arrivals for a day (shown on the airport's page). */
@@ -127,7 +128,14 @@ export function Board({ airline, db, code }: { airline: Airline; db: AirportDb; 
                       </AirportLink>
                     </td>
                     <td className="m-hide">{aircraftLabel(leg.aircraft) || '—'}</td>
-                    {fresh && <td className="m-hide">{tailFor(fresh, leg.num, weekday(depDate.y, depDate.m, depDate.d)) || ''}</td>}
+                    {fresh && (
+                      <td className="m-hide">
+                        {(() => {
+                          const t = tailFor(fresh, leg.num, weekday(depDate.y, depDate.m, depDate.d));
+                          return t ? <TailLink slug={airline.slug} tail={t} /> : '';
+                        })()}
+                      </td>
+                    )}
                     <td>{gate}</td>
                     <td className="status">{status(time)}</td>
                   </tr>

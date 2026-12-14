@@ -48,10 +48,8 @@ h3 {
   margin: 28px 0 10px;
 }
 h4 {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--muted);
   margin: 18px 0 8px;
 }
@@ -1006,10 +1004,8 @@ table.tt input.set {
 }
 tr.tt-group td {
   padding-left: 0 !important;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   padding-top: 10px !important;
   border-bottom: 1px solid var(--rule-strong) !important;
 }
@@ -1173,10 +1169,8 @@ tr.tt-group button {
   color: #fff;
 }
 .flight-info .fp-label {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--muted);
   margin-bottom: 6px;
 }
@@ -1362,11 +1356,70 @@ a.fp-hop-next {
   text-align: right;
 }
 .fp-hop-dir {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--muted);
+}
+.fp-hops {
+  margin-top: 12px;
+}
+.fp-reg {
+  font-size: 22px;
+  font-weight: 700;
+}
+.fp-ac-type {
+  font-size: 16px;
+  font-weight: 600;
+}
+.ac-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin-top: 14px;
+}
+.ac-stats div {
+  display: flex;
+  flex-direction: column;
+}
+.ac-stats b {
+  font-size: 24px;
+  font-weight: 700;
+}
+.ac-stats span {
+  font-size: 12px;
+  color: #aaa;
+}
+.ac-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  font-size: 11px;
+  color: var(--muted);
+}
+.ac-days span {
+  padding-left: 3px;
+  border-left: 1px solid var(--rule);
+}
+.ac-track {
+  position: relative;
+  height: 22px;
+  background: var(--bg-alt);
+  background-image: linear-gradient(to right, var(--rule) 1px, transparent 1px);
+  background-size: calc(100% / 7) 100%;
+  margin-bottom: 4px;
+}
+.ac-track a {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  min-width: 2px;
+  background: var(--text);
+  border-right: 1px solid #fff;
+}
+.ac-track a:hover {
+  background: var(--brand);
+}
+.aircraft-page .tail-legs td {
+  padding: 4px 8px;
 }
 .map-flight {
   height: calc(100vh - 46px - 58px);
@@ -1437,7 +1490,11 @@ a.fp-hop-next {
   font-size: 12px;
   text-align: left;
 }
-button.g-label:hover:not(:disabled) {
+.g-label {
+  color: inherit;
+  text-decoration: none;
+}
+.g-label:hover {
   background: var(--bg-alt);
 }
 .g-row.open .g-label {
@@ -1457,14 +1514,6 @@ h2.with-tools .seg button {
 .gantt.day .g-bar {
   font-size: 10px;
   padding-left: 4px;
-}
-.tail-legs {
-  margin: 8px 0 16px 210px;
-  max-width: 640px;
-  font-size: 13px;
-}
-.tail-legs td {
-  padding: 3px 8px;
 }
 .g-track {
   position: relative;
@@ -1563,13 +1612,7 @@ table.fleet-needed tr.click-row.on td {
   background: #fff;
   border-bottom: 1px solid var(--rule);
 }
-.gantt-scroll .tail-legs {
-  position: sticky;
-  left: 210px;
-}
-.tail-legs-wrap {
-  display: flow-root; /* its table's margins count in its measured height */
-}
+
 .page.rotations { max-width: none; }
 
 /* ---- Phones ------------------------------------------------------------ */
@@ -1981,11 +2024,7 @@ table.fleet-needed tr.click-row.on td {
   .g-bar span {
     left: 154px;
   }
-  .gantt-scroll .tail-legs {
-    position: sticky;
-    left: 0;
-    width: calc(100vw - 28px);
-  }
+
   .editor-panel.sheet {
     padding-top: 0 !important;
   }

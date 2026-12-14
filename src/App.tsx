@@ -2,7 +2,7 @@ import { usePath } from './router';
 import { Home } from './pages/Home';
 import { AirlinePage, type Tab } from './pages/AirlinePage';
 
-const TABS: Tab[] = ['routes', 'fleet', 'seasons', 'details', 'view', 'board', 'rotations', 'flight', 'airports'];
+const TABS: Tab[] = ['routes', 'fleet', 'seasons', 'details', 'view', 'board', 'rotations', 'flight', 'airports', 'aircraft'];
 
 export function App() {
   const path = usePath();
