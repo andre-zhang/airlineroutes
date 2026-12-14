@@ -1503,6 +1503,12 @@ h2.with-tools .seg button {
 .g-type {
   font-weight: 600;
   margin: 10px 0 4px;
+  height: 20px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.tail-legs-wrap {
+  display: flow-root; /* its table's margins count in its measured height */
 }
 .page.rotations { max-width: none; }
 

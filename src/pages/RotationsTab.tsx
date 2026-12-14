@@ -200,7 +200,6 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
               ))}
             </span>
           </h2>
-          <div className="scroll-x gantt-scroll">
           <Gantt
             airline={airline}
             db={db}
@@ -212,7 +211,6 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
             open={open}
             onToggle={(t) => setOpen((o) => (o === t ? null : t))}
           />
-          </div>
         </>
       )}
     </div>
@@ -246,7 +244,62 @@ function Gantt({
   const pct = (m: number) => `${((m - rs) / span) * 100}%`;
   const ticks = scale < 0 ? DAYS.map((d, i) => ({ at: i * 1440, label: d })) : Array.from({ length: 8 }, (_, i) => ({ at: rs + i * 180, label: hhmm(i * 180) }));
 
+  // Big fleets have thousands of rows: only draw the ones near the visible part
+  // of the chart, with spacers standing in for the rest.
+  const scroller = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ top: 0, height: 900 });
+  const [legsH, setLegsH] = useState(0);
+  const legsObs = useRef<ResizeObserver | null>(null);
+  const legsRef = (el: HTMLDivElement | null) => {
+    legsObs.current?.disconnect();
+    if (!el) return;
+    legsObs.current = new ResizeObserver(() => setLegsH(el.offsetHeight));
+    legsObs.current.observe(el);
+  };
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    let frame = 0;
+    const read = () => {
+      frame = 0;
+      setView((v) => (v.top === el.scrollTop && v.height === el.clientHeight ? v : { top: el.scrollTop, height: el.clientHeight }));
+    };
+    const onScroll = () => frame || (frame = requestAnimationFrame(read));
+    read();
+    el.addEventListener('scroll', onScroll, { passive: true });
+    const ro = new ResizeObserver(onScroll);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      ro.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+  const layout = useMemo(() => {
+    // Offsets of each aircraft's block (type heading, row, open flight list) below the time axis.
+    const tops: number[] = [];
+    let y = 0;
+    aircraft.forEach((ac, idx) => {
+      const prev = aircraft[idx - 1];
+      tops.push(y);
+      if (prev?.type !== ac.type || prev?.cabin !== ac.cabin) y += TYPE_H;
+      y += ROW_H;
+      if (open === ac.tail) y += legsH;
+    });
+    return { tops, total: y };
+  }, [aircraft, open, legsH]);
+  const overscan = 800;
+  const lo = Math.max(0, view.top - HEAD_H - overscan);
+  const hi = view.top + view.height + overscan;
+  let first = 0;
+  while (first < aircraft.length - 1 && layout.tops[first + 1] <= lo) first++;
+  let last = first;
+  while (last < aircraft.length && layout.tops[last] < hi) last++;
+  const before = aircraft.length ? layout.tops[first] : 0;
+  const after = aircraft.length ? layout.total - (last < aircraft.length ? layout.tops[last] : layout.total) : 0;
+
   return (
+    <div className="scroll-x gantt-scroll" ref={scroller}>
     <div className={`gantt${scale >= 0 ? ' day' : ''}`}>
       <div className="g-row g-head">
         <div className="g-label" />
@@ -258,7 +311,9 @@ function Gantt({
           ))}
         </div>
       </div>
-      {aircraft.map((ac, idx) => {
+      {before > 0 && <div style={{ height: before }} aria-hidden />}
+      {aircraft.slice(first, last).map((ac, k) => {
+        const idx = first + k;
         const prev = aircraft[idx - 1];
         const legs = ac.legs.map((id) => insts.get(id)).filter((x): x is Inst => !!x);
         const prevOf = (x: RotationAircraft) => (x.prev ? insts.get(x.prev) : undefined);
@@ -303,13 +358,24 @@ function Gantt({
                 })}
               </div>
             </div>
-            {open === ac.tail && <TailLegs airline={airline} db={db} legs={legs} monday={monday} />}
+            {open === ac.tail && (
+              <div ref={legsRef} className="tail-legs-wrap">
+                <TailLegs airline={airline} db={db} legs={legs} monday={monday} />
+              </div>
+            )}
           </Fragment>
         );
       })}
+      {after > 0 && <div style={{ height: after }} aria-hidden />}
+    </div>
     </div>
   );
 }
+
+// Heights in px, kept in step with .g-type, .g-row and .g-head in styles.css.
+const TYPE_H = 34;
+const ROW_H = 22;
+const HEAD_H = 22;
 
 function TailLegs({ airline, db, legs, monday }: { airline: Airline; db: AirportDb; legs: Inst[]; monday: YMD }) {
   const [mode] = useTimeMode();
