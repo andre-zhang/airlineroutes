@@ -31,8 +31,8 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
         </h2>
         <p>
           No such flight.{' '}
-          <a href={`/${airline.slug}/board`} onClick={linkHandler(`/${airline.slug}/board`)}>
-            Boards
+          <a href={`/${airline.slug}/airports`} onClick={linkHandler(`/${airline.slug}/airports`)}>
+            Airports
           </a>
         </p>
       </div>

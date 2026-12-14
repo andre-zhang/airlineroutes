@@ -313,6 +313,43 @@ describe('gates', () => {
     expect(new Set(ev.map((x) => x.g)).size).toBeGreaterThanOrEqual(12);
     expect(minTurn('a220-300')).toBe(45);
   });
+  it('gives airports the airline does not run their own gate names, varying by day, without clashes', async () => {
+    const { outstationGates } = await import('./gates');
+    const S = (count: number, ac: string) => svc(count, 'day', ac);
+    const dests = ['YUL', 'YOW', 'YVR', 'YHZ', 'YWG', 'LGA', 'BOS', 'ORD', 'LHR', 'CDG', 'FRA', 'MIA', 'PVG', 'NRT', 'YQB', 'YYT'];
+    const al = airline(dests.map((c) => route('YYZ', c, S(c === 'YUL' ? 12 : 3, c.length && ['LHR', 'CDG', 'FRA', 'PVG', 'NRT'].includes(c) ? 'b787-9' : 'a320neo'))));
+    const styles = new Set<string>();
+    for (const c of dests) {
+      const ap = db.byCode.get(c)!;
+      const st = outstationGates(c, ap.size);
+      styles.add(st.style);
+      // Pools never overlap and are sized to the airport.
+      expect(new Set([...st.pool[0], ...st.pool[1]]).size).toBe(st.pool[0].length + st.pool[1].length);
+      if (ap.size >= 2) expect(st.pool[0].length + st.pool[1].length).toBeGreaterThanOrEqual(24);
+      const days = [15, 16, 17, 18].map((d) => ({ y: 2026, m: 7, d }));
+      const seen = new Set<string>();
+      for (const d of days) {
+        const plan = gatePlan(al, db, c, d);
+        const ymd = `2026-07-${String(d.d).padStart(2, '0')}`;
+        const ev = [
+          ...boardRows(al, db, c, d, 'dep').map((r) => ({ g: plan.get(`dep|${r.leg.num}|${ymd}`)!, s: r.time - 45, e: r.time + 15 })),
+          ...boardRows(al, db, c, d, 'arr').map((r) => ({ g: plan.get(`arr|${r.leg.num}|${r.depDate.y}-${String(r.depDate.m).padStart(2, '0')}-${String(r.depDate.d).padStart(2, '0')}`)!, s: r.time, e: r.time + 25 })),
+        ];
+        for (const x of ev) {
+          expect(x.g).toBeTruthy();
+          expect([...st.pool[0], ...st.pool[1]]).toContain(x.g);
+          seen.add(x.g);
+        }
+        for (let i = 0; i < ev.length; i++)
+          for (let j = i + 1; j < ev.length; j++) if (ev[i].g === ev[j].g) expect(ev[i].e <= ev[j].s || ev[j].e <= ev[i].s).toBe(true);
+      }
+      // Not the same couple of gates every day.
+      expect(seen.size).toBeGreaterThan(3);
+    }
+    expect(styles.size).toBe(3);
+    // The airline's own hub keeps its piers.
+    expect([...gatePlan(al, db, 'YYZ', { y: 2026, m: 7, d: 15 }).values()].every((g) => /^[A-F]\d+$/.test(g))).toBe(true);
+  });
 });
 
 describe('fleet count', () => {

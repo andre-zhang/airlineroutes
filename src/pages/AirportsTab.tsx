@@ -4,7 +4,8 @@ import { aircraftLabel } from '../lib/aircraft';
 import { aircraftMix, weeklyFlights } from '../lib/schedule';
 import type { Airline, Route } from '../lib/types';
 import type { Update } from './AirlinePage';
-import { linkHandler, navigate } from '../router';
+import { backHandler, linkHandler, navigate } from '../router';
+import { Board } from './Board';
 import { AirportLink } from '../components/AirportLink';
 import { useSort } from '../lib/useSort';
 
@@ -92,6 +93,7 @@ function AirportPage({ airline, db, update, code, routes }: { airline: Airline; 
       return { ...x, airportNames: all };
     });
   const base = `/${airline.slug}`;
+  const [renaming, setRenaming] = useState(false);
   const sorted = [...routes].sort((x, y) => {
     const ox = x.from === code ? x.to : x.from;
     const oy = y.from === code ? y.to : y.from;
@@ -108,25 +110,39 @@ function AirportPage({ airline, db, update, code, routes }: { airline: Airline; 
   return (
     <div className="page airport-page">
       <p>
-        <a href={`${base}/airports`} onClick={linkHandler(`${base}/airports`)}>
-          ← Airports
+        <a href={`${base}/airports`} onClick={backHandler(`${base}/airports`)}>
+          ← Back
         </a>
       </p>
-      <h1>
-        <span className="mono">{code}</span> {a.city}
-      </h1>
-      <div className="airport-fields">
-        <label>
-          Display name
-          <input value={own.city ?? ''} placeholder={orig.city} onChange={(e) => setName(e.target.value)} aria-label="Display name" />
-        </label>
-        <div className="muted">
-          {a.name} · {a.countryName}
-        </div>
-        <a href={`${base}/board/${code}`} onClick={linkHandler(`${base}/board/${code}`)}>
-          Departures board
-        </a>
+      <div className="airport-head">
+        <h1>
+          <span className="mono">{code}</span> {a.city}
+        </h1>
+        <button type="button" className="small" aria-expanded={renaming} onClick={() => setRenaming(!renaming)}>
+          {renaming ? 'Done' : 'Rename'}
+        </button>
       </div>
+      <div className="muted">
+        {a.name} · {a.countryName}
+      </div>
+      {renaming && (
+        <div className="airport-fields">
+          <label>
+            Display name
+            <input
+              autoFocus
+              value={own.city ?? ''}
+              placeholder={orig.city}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && setRenaming(false)}
+              aria-label="Display name"
+            />
+          </label>
+          <span className="muted">Shown on boards and across the app. Leave blank for “{orig.city}”.</span>
+        </div>
+      )}
+
+      {routes.length > 0 && <Board airline={airline} db={db} code={code} />}
 
       <h2>Routes ({routes.length})</h2>
       {routes.length === 0 ? (

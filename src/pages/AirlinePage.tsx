@@ -4,7 +4,7 @@ import { loadAirports, withNames, type AirportDb } from '../lib/airports';
 import type { Airline } from '../lib/types';
 import { dedupeRoutes } from '../lib/schedule';
 import { diffAirline } from '../lib/sync';
-import { linkHandler, navigate } from '../router';
+import { backHandler, linkHandler, navigate } from '../router';
 import { RoutesTab } from './RoutesTab';
 import { isMobile, useMobile } from '../components/useMobile';
 
@@ -13,7 +13,6 @@ const FleetTab = lazy(() => import('./FleetTab').then((m) => ({ default: m.Fleet
 const SeasonsTab = lazy(() => import('./SeasonsTab').then((m) => ({ default: m.SeasonsTab })));
 const DetailsTab = lazy(() => import('./DetailsTab').then((m) => ({ default: m.DetailsTab })));
 const ViewMode = lazy(() => import('./ViewMode').then((m) => ({ default: m.ViewMode })));
-const BoardTab = lazy(() => import('./BoardTab').then((m) => ({ default: m.BoardTab })));
 const AirportsTab = lazy(() => import('./AirportsTab').then((m) => ({ default: m.AirportsTab })));
 const RotationsTab = lazy(() => import('./RotationsTab').then((m) => ({ default: m.RotationsTab })));
 const FlightPage = lazy(() => import('./FlightPage').then((m) => ({ default: m.FlightPage })));
@@ -57,6 +56,10 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
     if (first && tab === 'routes' && !location.search && isMobile()) navigate(`/${slug}/view`, true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setMenu(false), [tab]);
+  // Boards are part of each airport's page now.
+  useEffect(() => {
+    if (tab === 'board') navigate(`/${slug}/airports${arg ? `/${encodeURIComponent(arg)}` : ''}`, true);
+  }, [tab, arg, slug]);
 
   useEffect(() => {
     api.get(slug).then(
@@ -312,14 +315,14 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
       {save === 'saved' ? 'Saved' : save === 'error' ? 'Not saved' : 'Saving…'}
     </span>
   );
-  const editTabs: [Tab, string][] = [['routes', 'Routes'], ['airports', 'Airports'], ['fleet', 'Fleet'], ['seasons', 'Seasons'], ['details', 'Details']];
+  const editTabs: [Tab, string][] = [['routes', 'Routes'], ['fleet', 'Fleet'], ['seasons', 'Seasons'], ['details', 'Details']];
 
   return (
     <div className="airline" style={{ '--brand': airline.color } as React.CSSProperties}>
       {mobile ? (
         <header className="topbar mobile">
           <div className="m-row">
-            <a className="home-link" href="/" onClick={linkHandler('/')} aria-label="All airlines">
+            <a className="home-link" href="/" onClick={backHandler('/')} aria-label="Back">
               ←
             </a>
             <span className="airline-name">
@@ -332,7 +335,7 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
           </div>
           <nav className="m-tabs">
             {tabLink('view', 'Map')}
-            {tabLink('board', 'Boards')}
+            {tabLink('airports', 'Airports')}
             {tabLink('rotations', 'Rotations')}
             <button
               type="button"
@@ -364,7 +367,7 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
         </header>
       ) : (
       <header className="topbar">
-        <a className="home-link" href="/" onClick={linkHandler('/')} title="All airlines">
+        <a className="home-link" href="/" onClick={backHandler('/')} title="Back" aria-label="Back">
           ←
         </a>
         <span className="airline-name">
@@ -374,13 +377,12 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
         </span>
         <nav className="tabs">
           {tabLink('routes', 'Routes')}
-          {tabLink('airports', 'Airports')}
           {tabLink('fleet', 'Fleet')}
           {tabLink('seasons', 'Seasons')}
           {tabLink('details', 'Details')}
           <span className="sep" />
           {tabLink('view', 'Network view')}
-          {tabLink('board', 'Boards')}
+          {tabLink('airports', 'Airports')}
           {tabLink('rotations', 'Rotations')}
         </nav>
         <span className="spacer" />
@@ -399,7 +401,6 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
       {tab === 'seasons' && <SeasonsTab airline={airline} update={update} />}
       {tab === 'details' && <DetailsTab airline={airline} db={db} update={update} rename={rename} remove={remove} />}
       {tab === 'view' && <ViewMode airline={airline} db={db} />}
-      {tab === 'board' && <BoardTab airline={airline} db={db} airport={arg} />}
       {tab === 'rotations' && <RotationsTab airline={airline} db={db} update={update} />}
       {tab === 'airports' && <AirportsTab airline={airline} db={db} update={update} code={arg} />}
       {tab === 'flight' && <FlightPage airline={airline} db={db} num={Number(arg)} />}

@@ -753,6 +753,16 @@ body.resizing {
   align-items: center;
   gap: 8px;
 }
+.re-links {
+  flex-wrap: wrap;
+  font-size: 15px;
+}
+.re-links .re-ap {
+  min-width: 0;
+}
+.re-links .re-change {
+  margin-left: auto;
+}
 .re-endpoints .ac {
   flex: 1;
   min-width: 0;
@@ -1790,8 +1800,8 @@ h2.with-tools .seg button {
     flex: 1 1 140px;
     min-width: 0;
   }
-  .board-page {
-    padding: 10px 0;
+  .airport-page .board-page {
+    margin: 0 -14px 24px;
   }
   .board-page .board-controls {
     padding: 0 10px;
@@ -1965,7 +1975,19 @@ tr.click-row:hover {
 }
 .airport-page h1 {
   font-size: 22px;
-  margin: 4px 0 16px;
+  margin: 0;
+}
+.airport-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 2px;
+}
+.airport-page > .muted {
+  margin-bottom: 16px;
+}
+.airport-page .board-page {
+  margin-bottom: 28px;
 }
 .airport-fields {
   display: flex;

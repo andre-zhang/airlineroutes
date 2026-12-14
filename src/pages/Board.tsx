@@ -12,7 +12,8 @@ import { Clock, TimeToggle, useTimeMode } from '../components/Time';
 import { useSort } from '../lib/useSort';
 
 
-export function BoardTab({ airline, db, airport }: { airline: Airline; db: AirportDb; airport?: string }) {
+/** An airport's departures or arrivals for a day (shown on the airport's page). */
+export function Board({ airline, db, code }: { airline: Airline; db: AirportDb; code: string }) {
   const home = homeZone(airline, db);
   const [mode] = useTimeMode();
   const airports = useMemo(() => {
@@ -20,15 +21,7 @@ export function BoardTab({ airline, db, airport }: { airline: Airline; db: Airpo
     const hubs = airline.hubs.filter((h) => set.has(h));
     return [...hubs, ...[...set].filter((c) => !hubs.includes(c)).sort()];
   }, [airline.routes, airline.hubs]);
-  // Default to the main hub, else the airport with the most routes.
-  const busiest = useMemo(() => {
-    if (airline.hubs.length) return airports[0];
-    const n = new Map<string, number>();
-    for (const r of airline.routes) for (const c of [r.from, r.to]) n.set(c, (n.get(c) || 0) + 1);
-    return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0];
-  }, [airports, airline.routes, airline.hubs]);
-  const code = airport && airports.includes(airport) ? airport : busiest;
-  const ap = code ? db.byCode.get(code) : undefined;
+  const ap = db.byCode.get(code);
   const [kind, setKind] = useState<Kind>('dep');
   const [dateStr, setDateStr] = useState(() => ymdString(nowIn(ap?.tz || home.tz).ymd));
   const date = parseYmd(dateStr) || nowIn(home.tz).ymd;
@@ -48,7 +41,7 @@ export function BoardTab({ airline, db, airport }: { airline: Airline; db: Airpo
     status: (r) => r.time, // status follows the clock
   });
 
-  if (!code || !ap) return <div className="page muted">No routes.</div>;
+  if (!ap) return null;
 
   const now = nowIn(ap.tz);
   const isToday = ymdString(now.ymd) === dateStr;
@@ -63,10 +56,10 @@ export function BoardTab({ airline, db, airport }: { airline: Airline; db: Airpo
     return '';
   };
   const show = (t: number) => (mode === 'home' ? convertMinutes(t, ap.tz, home.tz, date) : t);
-  const go = (to: string) => navigate(`/${airline.slug}/board/${to}`);
+  const go = (to: string) => navigate(`/${airline.slug}/airports/${to}`);
 
   return (
-    <div className="page board-page">
+    <div className="board-page">
       <div className="board-controls">
         <select aria-label="Airport" value={code} onChange={(e) => go(e.target.value)}>
           {airports.map((c) => (
@@ -90,10 +83,7 @@ export function BoardTab({ airline, db, airport }: { airline: Airline; db: Airpo
       <div className="board">
         <div className="board-title">
           <span>
-            {kind === 'dep' ? 'Departures' : 'Arrivals'} ·{' '}
-            <AirportLink slug={airline.slug} code={code}>
-              {ap.city || ap.name} <span className="mono">{code}</span>
-            </AirportLink>
+            {kind === 'dep' ? 'Departures' : 'Arrivals'} · {ap.city || ap.name} <span className="mono">{code}</span>
           </span>
           <span className="mono">
             {DAYS[weekday(date.y, date.m, date.d)]} {date.d} {MONTHS_SHORT[date.m - 1]}

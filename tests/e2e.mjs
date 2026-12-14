@@ -334,6 +334,9 @@ await check('route editor: seasonal supplements', async () => {
 
 await check('route editor: change endpoints, guard duplicates', async () => {
   const ed = page.locator('.route-editor');
+  // The airports are links; changing them is behind "Change".
+  assert.match(await ed.locator('.re-links').innerText(), /LHR London[\s\S]*JFK New York/);
+  await ed.getByRole('button', { name: 'Change' }).click();
   const dest = ed.getByRole('combobox', { name: 'To', exact: true });
   await dest.fill('CDG');
   await page.locator('.ac-list li').first().waitFor();
@@ -343,6 +346,7 @@ await check('route editor: change endpoints, guard duplicates', async () => {
   await page.locator('.ac-list li').first().waitFor();
   await dest.press('Enter');
   await page.locator('tr.route-row', { hasText: 'LHR ⇄ EWR' }).waitFor();
+  await ed.locator('.re-links', { hasText: 'EWR' }).waitFor(); // back to links
   // undo the endpoint change with the toolbar button
   await page.getByRole('button', { name: 'Undo' }).click();
   await page.locator('tr.route-row', { hasText: 'LHR ⇄ JFK' }).waitFor();
@@ -369,7 +373,7 @@ await check('map: arcs, airports and tooltip', async () => {
   await page.getByRole('button', { name: 'Close editor' }).click();
   await hit.dispatchEvent('click');
   await page.locator('.editor-panel .panel-title', { hasText: 'LHR ⇄ JFK' }).waitFor();
-  assert.equal(await page.locator('.route-editor').getByRole('combobox', { name: 'To', exact: true }).inputValue(), 'JFK New York');
+  assert.match(await page.locator('.route-editor .re-links').innerText(), /JFK New York/);
   await page.getByRole('button', { name: 'Close editor' }).click();
   await page.mouse.move(5, 500);
   // zoom buttons work without errors
@@ -411,7 +415,8 @@ await check('editor panel can be resized by dragging', async () => {
   const w1 = (await panelEl.boundingBox()).width;
   assert.ok(Math.abs(w1 - w0 - 150) < 6, `width ${w0} -> ${w1}`);
   await page.reload();
-  await page.locator('tr.route-row', { hasText: 'LHR ⇄ JFK' }).click();
+  // The open route is in the address, so it is still open after a reload.
+  await page.locator('tr.route-row.open', { hasText: 'LHR ⇄ JFK' }).waitFor();
   assert.ok(Math.abs((await page.locator('.editor-panel').boundingBox()).width - w1) < 2, 'width remembered');
   await shot('route-editor-wide');
   await page.getByRole('button', { name: 'Close editor' }).click();
@@ -498,9 +503,13 @@ await check('schedule: hidden when adding, editable on a route', async () => {
 });
 
 await check('departure board, arrivals and flight page', async () => {
-  await page.getByRole('link', { name: 'Boards' }).click();
-  await page.locator('.board').waitFor();
+  // The board lives on each airport's page.
+  await page.getByRole('link', { name: 'Airports' }).click();
+  await page.locator('table.airports tbody tr', { hasText: 'LHR' }).click();
+  await page.waitForURL(`${BASE}/northwind-air/airports/LHR`);
+  await page.locator('.airport-page .board').waitFor();
   assert.equal(await page.getByLabel('Airport').inputValue(), 'LHR');
+  assert.equal(await page.getByLabel('Display name').count(), 0); // renaming is behind a button
   const rows = page.locator('.board tbody tr');
   await page.getByLabel('Date').fill('2026-01-14');
   assert.equal(await rows.count(), 10); // 9 routes from LHR, BOS twice a day
@@ -513,9 +522,10 @@ await check('departure board, arrivals and flight page', async () => {
   await page.getByRole('button', { name: 'Departures' }).click();
   await shot('board');
   await page.getByLabel('Airport').selectOption('MAN');
-  await page.waitForURL(`${BASE}/northwind-air/board/MAN`);
+  await page.waitForURL(`${BASE}/northwind-air/airports/MAN`);
   assert.match(await page.locator('.board-title').innerText(), /Manchester/);
   await page.getByLabel('Airport').selectOption('LHR');
+  await page.waitForURL(`${BASE}/northwind-air/airports/LHR`);
   await page.locator('.board tbody tr', { has: page.locator('td.flt', { hasText: /^NW 1$/ }) }).click();
   await page.waitForURL(`${BASE}/northwind-air/flight/1`);
   assert.match(await page.locator('.flight-head').innerText(), /NW 1[\s\S]*LHR[\s\S]*JFK/);
@@ -524,8 +534,34 @@ await check('departure board, arrivals and flight page', async () => {
   await page.getByRole('link', { name: 'NW 2' }).click();
   await page.waitForURL(`${BASE}/northwind-air/flight/2`);
   assert.match(await page.locator('.flight-head').innerText(), /JFK[\s\S]*LHR/);
+  // Back goes to the page you came from, not up a level.
+  await page.getByRole('link', { name: 'Back' }).click();
+  await page.waitForURL(`${BASE}/northwind-air/flight/1`);
+  await page.getByRole('link', { name: 'Back' }).click();
+  await page.waitForURL(`${BASE}/northwind-air/airports/LHR`);
+  await page.locator('.airport-page .board tbody tr').first().waitFor();
+  await page.goForward();
+  await page.waitForURL(`${BASE}/northwind-air/flight/1`);
+  await page.getByRole('link', { name: 'NW 2' }).click();
+  await page.waitForURL(`${BASE}/northwind-air/flight/2`);
   await page.getByRole('link', { name: 'Edit schedule' }).click();
   await page.locator('.editor-panel .panel-title', { hasText: 'LHR ⇄ JFK' }).waitFor();
+  // From the route editor, an airport opens its page, and Back reopens the route.
+  await page.locator('.route-editor .re-links a.re-ap', { hasText: 'JFK' }).click();
+  await page.waitForURL(`${BASE}/northwind-air/airports/JFK`);
+  await page.locator('.airport-page .board').waitFor();
+  await page.getByRole('link', { name: 'Back' }).first().click();
+  await page.locator('.editor-panel .panel-title', { hasText: 'LHR ⇄ JFK' }).waitFor();
+  await page.getByRole('link', { name: 'Back' }).first().click();
+  await page.waitForURL(`${BASE}/northwind-air/flight/2`);
+  // A page opened directly has nowhere to go back to, so Back goes up.
+  await page.goto(`${BASE}/northwind-air/airports/MAN`);
+  await page.locator('.airport-page > p a', { hasText: 'Back' }).click();
+  await page.waitForURL(`${BASE}/northwind-air/airports`);
+  // Old board addresses still work.
+  await page.goto(`${BASE}/northwind-air/board/MAN`);
+  await page.waitForURL(`${BASE}/northwind-air/airports/MAN`);
+  await page.locator('.airport-page .board').waitFor();
   await page.goto(`${BASE}/northwind-air/flight/9999`);
   await page.getByText('No such flight.').waitFor();
 });
@@ -692,10 +728,11 @@ await check('airports: rename, links both ways', async () => {
   await page.locator('.airport-page').waitFor();
   assert.equal(await page.locator('.editor-panel').count(), 0);
   // Rename the display name only: the real airport name stays.
-  const realName = await page.locator('.airport-fields .muted').innerText();
+  const realName = await page.locator('.airport-page > .muted').innerText();
+  await page.getByRole('button', { name: 'Rename' }).click();
   await page.getByLabel('Display name').fill('Tokyo Bay');
   await page.locator('.airport-page h1', { hasText: 'Tokyo Bay' }).waitFor();
-  assert.equal(await page.locator('.airport-fields .muted').innerText(), realName);
+  assert.equal(await page.locator('.airport-page > .muted').innerText(), realName);
   assert.match(realName, /Haneda/);
   await saved();
   const saved1 = (await api('northwind-air')).airportNames;
@@ -710,11 +747,12 @@ await check('airports: rename, links both ways', async () => {
   assert.ok((await page.locator('table.airports tbody tr').count()) >= 10);
   await page.locator('table.airports tbody tr', { hasText: 'HND' }).click();
   await page.waitForURL(`${BASE}/northwind-air/airports/HND`);
+  await page.getByRole('button', { name: 'Rename' }).click();
   await page.getByLabel('Display name').fill('');
   await page.locator('.airport-page h1', { hasText: 'Tokyo' }).waitFor();
   await page.waitForFunction(async (u) => JSON.stringify((await (await fetch(u)).json()).airportNames) === '{}', `${BASE}/api/airlines/northwind-air`);
   // Board's city names link here too.
-  await page.goto(`${BASE}/northwind-air/board/LHR`);
+  await page.goto(`${BASE}/northwind-air/airports/LHR`);
   await page.locator('.board td.b-city a.ap-link', { hasText: 'Tokyo' }).first().click();
   await page.waitForURL(`${BASE}/northwind-air/airports/HND`);
 });
@@ -792,7 +830,6 @@ await check('tables: every column sorts', async () => {
   await sweep('/northwind-air/fleet', 'table.catalogue');
   await sweep('/northwind-air/airports', 'table.airports tbody tr');
   await sweep('/northwind-air/airports/LHR', '.airport-page tbody tr');
-  await sweep('/northwind-air/board/LHR', '.board tbody tr');
   await sweep('/northwind-air/seasons', '.seasons-table tbody tr');
   await sweep('/northwind-air/flight/1', '.upcoming tbody tr');
 
@@ -812,7 +849,7 @@ await check('tables: every column sorts', async () => {
   await seatTh.click();
   const seats = (await col('table.catalogue', 4)).map(Number);
   assert.deepEqual(seats, [...seats].sort((a, b) => a - b));
-  await page.goto(`${BASE}/northwind-air/board/LHR`);
+  await page.goto(`${BASE}/northwind-air/airports/LHR`);
   await page.locator('.board tbody tr').first().waitFor();
   await page.locator('.board th', { hasText: 'Flight' }).click();
   await page.locator('.board th', { hasText: 'Flight' }).click();
@@ -975,12 +1012,13 @@ await check('phone: view-first layout, editing behind menus', async () => {
   // Tapping the open card's codes goes to that route's editor.
   const codes = (await m.locator('.m-edit-link').innerText()).match(/[A-Z]{3} ⇄ [A-Z]{3}/)[0];
   await m.locator('.m-edit-link').click();
-  await m.waitForURL(`${BASE}/northwind`);
+  await m.waitForURL((u) => u.pathname === '/northwind' && /route=/.test(u.search));
   await m.locator('.editor-panel.sheet').waitFor();
   assert.match(await m.locator('.editor-panel .panel-title').innerText(), new RegExp(codes));
   await m.getByRole('button', { name: 'Close editor' }).click();
   // Boards and flight page.
-  await m.getByRole('link', { name: 'Boards' }).click();
+  await m.getByRole('link', { name: 'Airports' }).click();
+  await m.locator('table.airports tbody tr').first().click();
   await m.locator('.board tbody tr').first().waitFor();
   await noOverflow('board');
   // The city opens the airport; the rest of the row opens the flight.

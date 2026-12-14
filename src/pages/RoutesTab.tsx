@@ -90,9 +90,11 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
   const [copySheet, setCopySheet] = useState(false); // phones: the preview sheet is open
   const copyingRef = useRef(false);
   copyingRef.current = copying;
+  // Keep the open route in the address, so Back from a page it links to reopens it.
   useEffect(() => {
-    if (location.search) history.replaceState(null, '', location.pathname);
-  }, []);
+    const want = location.pathname + (selectedId ? `?route=${selectedId}` : '');
+    if (location.pathname + location.search !== want) history.replaceState(history.state, '', want);
+  }, [selectedId]);
 
   const stats = useMemo(() => {
     const m = new Map<string, RouteStats | null>();
@@ -425,7 +427,9 @@ function RouteForm({
   fromRef,
   toRef,
   onToPicked,
+  locked,
 }: {
+  locked?: boolean;
   route: Route;
   airline: Airline;
   db: AirportDb;
@@ -443,10 +447,30 @@ function RouteForm({
   const noPremium = mixIds.filter((id) => !airline.cabins?.[id]?.premium);
   const fallbackAircraft = aircraftMix(route.base)[0]?.id || airline.fleet[0] || '';
 
+  const [changing, setChanging] = useState(false);
+  const ep = (c: string) => {
+    const a = db.byCode.get(c);
+    return (
+      <AirportLink slug={airline.slug} code={c} className="re-ap">
+        <span className="mono">{c}</span> <span className="re-city">{a?.city || a?.name}</span>
+      </AirportLink>
+    );
+  };
+
   return (
     <div className="route-form">
-      <div className="re-endpoints">
-        <AirportInput
+      {locked && !changing ? (
+        <div className="re-endpoints re-links">
+          {ep(route.from)}
+          <span className="arrow">⇄</span>
+          {ep(route.to)}
+          <button type="button" className="link small re-change" onClick={() => setChanging(true)}>
+            Change
+          </button>
+        </div>
+      ) : (
+        <div className="re-endpoints">
+          <AirportInput
           ref={fromRef}
           db={db}
           value={route.from}
@@ -467,7 +491,8 @@ function RouteForm({
           aria-label="To"
           onPicked={(_, via) => onToPicked?.(via)}
         />
-      </div>
+        </div>
+      )}
       {endpointError && <p className="error">{endpointError}</p>}
 
       {stats && (
@@ -760,6 +785,7 @@ function EditRoutePanel({
         onChange={onChange}
         onEndpoint={setEndpoint}
         endpointError={endpointError}
+        locked
       />
       <h4 className="bar">Schedule</h4>
       <Suspense fallback={<p className="muted">Loading…</p>}>
