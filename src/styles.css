@@ -1371,24 +1371,6 @@ a.fp-hop-next {
   font-size: 16px;
   font-weight: 600;
 }
-.ac-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 32px;
-  margin-top: 14px;
-}
-.ac-stats div {
-  display: flex;
-  flex-direction: column;
-}
-.ac-stats b {
-  font-size: 24px;
-  font-weight: 700;
-}
-.ac-stats span {
-  font-size: 12px;
-  color: #aaa;
-}
 .ac-days {
   display: grid;
   grid-template-columns: repeat(7, 1fr);

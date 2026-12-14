@@ -592,7 +592,7 @@ await check('rotations: built only on Update', async () => {
   await page.locator('.aircraft-page .tail-legs tbody tr').first().waitFor();
   assert.match(await page.locator('.aircraft-page .flight-head').innerText(), new RegExp(tail0));
   const nLegs = await page.locator('.aircraft-page .tail-legs tbody tr').count();
-  assert.equal(await page.locator('.ac-stats div').nth(1).locator('b').innerText(), String(nLegs));
+  assert.equal(await page.locator('.ac-stats').count(), 0); // no summary stats
   assert.ok((await page.locator('.ac-track a').count()) >= nLegs);
   assert.match(await page.locator('.aircraft-page .tail-legs tbody tr').first().innerText(), /[A-Z]{3} → [A-Z]{3}/);
   await shot('aircraft');

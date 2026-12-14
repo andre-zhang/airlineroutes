@@ -56,8 +56,6 @@ export function AircraftPage({ airline, db, tail }: { airline: Airline; db: Airp
   const type = aircraftById(ac.type);
   const layout = airline.cabins?.[ac.type]?.[ac.cabin === 'premium' ? 'premium' : 'regular'];
   const seats = layout && cabinTotal(layout) > 0 ? cabinTotal(layout) : type?.seats || 0;
-  const airports = new Set(data.legs.flatMap((i) => [i.leg.from, i.leg.to]));
-  const blockDay = ac.blockMinutes / 7 / 60;
   const bars = [...(data.prev ? [{ inst: data.prev, wrap: true }] : []), ...data.legs.map((inst) => ({ inst, wrap: false }))];
   const code = airlineCode(airline);
 
@@ -74,24 +72,6 @@ export function AircraftPage({ airline, db, tail }: { airline: Airline; db: Airp
           <span className="spacer" />
           <TimeToggle homeLabel={home.label} dark />
         </div>
-        <div className="ac-stats">
-          <div>
-            <b>{blockDay.toFixed(1)}h</b>
-            <span>block a day</span>
-          </div>
-          <div>
-            <b>{data.legs.length}</b>
-            <span>flights a week</span>
-          </div>
-          <div>
-            <b>{data.routes.length}</b>
-            <span>{data.routes.length === 1 ? 'route' : 'routes'}</span>
-          </div>
-          <div>
-            <b>{airports.size}</b>
-            <span>airports</span>
-          </div>
-        </div>
       </div>
       <div className="flight-body">
         <div className="flight-info">
@@ -99,7 +79,7 @@ export function AircraftPage({ airline, db, tail }: { airline: Airline; db: Airp
           <section className="fp-section">
             <div className="fp-label">Cabin</div>
             {layout && cabinTotal(layout) > 0 ? <CabinBar cabin={layout} /> : null}
-            <div className="muted">{seats} seats{ac.cabin === 'premium' ? ' · premium heavy layout' : ''}</div>
+            <div className="muted">{seats} seats</div>
           </section>
 
           <section className="fp-section">
