@@ -84,11 +84,11 @@ export function Board({ airline, db, code }: { airline: Airline; db: AirportDb; 
       <div className="board">
         <div className="board-title">
           <span>
-            {kind === 'dep' ? 'Departures' : 'Arrivals'} · {ap.city || ap.name} <span className="mono">{code}</span>
+            <span className="board-kind">{kind === 'dep' ? 'Departures' : 'Arrivals'}</span> {ap.city || ap.name} <span className="mono">{code}</span>
           </span>
           <span className="mono">
             {DAYS[weekday(date.y, date.m, date.d)]} {date.d} {MONTHS_SHORT[date.m - 1]}
-            {mode === 'home' && ` · ${home.label} time`}
+            {mode === 'home' && <span className="board-tz">{home.label} time</span>}
           </span>
         </div>
         {rows.length === 0 ? (

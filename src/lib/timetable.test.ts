@@ -352,6 +352,43 @@ describe('gates', () => {
   });
 });
 
+describe('multi-leg trips', () => {
+  it('lets a return leave before its own outbound lands, flown by a jet in from another route', () => {
+    const S = (count: number, ac: string) => svc(count, 'day', ac);
+    const yyz = route('YYZ', 'PVG', S(1, 'b787-9'));
+    const yvr = route('YVR', 'PVG', S(1, 'b787-9'));
+    const base = { ...airline([yyz, yvr]), hubs: ['YYZ', 'YVR'], retimeWindow: 240 };
+    // Swap the PVG departures: PVG–YYZ leaves before the Toronto jet has turned
+    // round (the Vancouver jet, in first, takes it), PVG–YVR a little later.
+    const found: Airline = { ...base, retime: { [yyz.id]: { 'base|0': { ret: -120 } }, [yvr.id]: { 'base|0': { ret: 60 } } } };
+    const wk = weekInstances(found, db, rotationWeek(7));
+    const W0 = 7 * 1440;
+    const out = wk.find((i) => i.leg.from === 'YYZ' && i.day === 2)!;
+    const back = wk.filter((i) => i.leg.from === 'PVG' && i.leg.to === 'YYZ').map((i) => i.dep);
+    // The first PVG–YYZ after the Toronto flight lands leaves before that jet is ready.
+    const firstBack = Math.min(...back.map((d) => (((d - out.arr) % W0) + W0) % W0));
+    expect(firstBack).toBeLessThan(minTurn('b787-9'));
+    // And it costs no extra aircraft: one jet a day each way still covers both routes.
+    expect(buildRotations(found, db, 7).aircraft.length).toBe(buildRotations(base, db, 7).aircraft.length);
+    // Rotations still hold: every hand-off leaves time to turn round, wherever the jet came from.
+    const snap = buildRotations(found!, db, 7);
+    const insts = new Map(weekInstances(found!, db, rotationWeek(7)).map((i) => [i.id, i]));
+    const W = 7 * 1440;
+    let cross = 0;
+    for (const a of snap.aircraft) {
+      const seq = [...(a.prev ? [a.prev] : []), ...a.legs];
+      for (let k = 0; k + 1 < seq.length; k++) {
+        const x = insts.get(seq[k])!, y = insts.get(seq[k + 1])!;
+        expect(y.leg.from).toBe(x.leg.to);
+        expect((((y.dep - x.arr - minTurn('b787-9')) % W) + W) % W).toBeLessThan(W - 1);
+        if (x.leg.dir === 'out' && y.leg.num !== x.leg.pairNum) cross++;
+      }
+    }
+    // Some jet flies YYZ→PVG and then PVG→YVR (or YVR→PVG then PVG→YYZ).
+    expect(cross).toBeGreaterThan(0);
+  });
+});
+
 describe('aircraft hops', () => {
   it('links each flight to the same jet\'s flights before and after, in a consistent loop', async () => {
     const { tailNeighbours } = await import('./rotations');

@@ -407,9 +407,13 @@ function planRouteUncached(route: Route, db: AirportDb, adjust?: Retime[string])
           if (quiet(ret)) ret += 300 - mod(ret, 1440);
         }
         if (adj?.ret) {
+          // The optimiser may move a return even before its own outbound has
+          // landed and turned round: another aircraft at the far end (in from
+          // another route) can fly it, so trips like YYZ–SHA, SHA–YVR, YVR–YYZ
+          // work. Rotations count the aircraft each airport needs either way.
           const r2 = ret + adj.ret;
           const day = Math.floor(r2 / 1440) * 1440;
-          if (r2 >= arrAbs + ctx.skew + turn && sane(r2 - day, retBlock, ctx.offB, ctx.offA)) ret = r2;
+          if (sane(r2 - day, retBlock, ctx.offB, ctx.offA)) ret = r2;
         }
       }
       rets.push({ days, ret });

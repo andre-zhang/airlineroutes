@@ -287,7 +287,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
             <input className="filter" placeholder="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter routes" />
             <span className="filters-anchor">
               <button type="button" className={nFilters ? 'primary' : ''} aria-expanded={filtersOpen} onClick={() => setFiltersOpen((o) => !o)}>
-                Filters{nFilters ? ` · ${nFilters}` : ''}
+                Filters{nFilters ? <> <span className="count-badge">{nFilters}</span></> : null}
               </button>
               {filtersOpen && (
                 <>
@@ -317,10 +317,11 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
                 </button>
               </span>
             )}
-            <span className="muted">
-              {''}
-              {airline.routes.length} routes · {totals.airports} airports · {totals.flights.toLocaleString()} flights/wk ·{' '}
-              {totals.seats.toLocaleString()} seats/wk
+            <span className="stat-chips">
+              <span><b>{airline.routes.length}</b> routes</span>
+              <span><b>{totals.airports}</b> airports</span>
+              <span><b>{totals.flights.toLocaleString()}</b> flights/wk</span>
+              <span><b>{totals.seats.toLocaleString()}</b> seats/wk</span>
             </span>
           </div>
           {rows.length === 0 ? (
@@ -516,7 +517,9 @@ function RouteForm({
           <div>
             <dt>Weekly each way</dt>
             <dd>
-              {weeklyFlights(route.base)} flights · {weeklySeats(route.base, airline, route).toLocaleString()} seats
+              {weeklyFlights(route.base)} flights
+              <br />
+              {weeklySeats(route.base, airline, route).toLocaleString()} seats
             </dd>
           </div>
           {stats.outOfRange.length > 0 && (
@@ -925,7 +928,7 @@ function CopyPanel({
                     <div className="muted small">from {x.source.from} ⇄ {x.source.to}</div>
                   </td>
                   <td>
-                    {formatService(x.route.base)} · {mix.map((m) => aircraftLabel(m.id)).join(', ') || '—'}
+                    {formatService(x.route.base)} <span className="muted">{mix.map((m) => aircraftLabel(m.id)).join(', ') || '—'}</span>
                     {x.route.supplements.length > 0 && <span className="muted"> +{x.route.supplements.length} seasonal</span>}
                     <div className="small">
                       {x.status !== 'ok' ? (
@@ -933,7 +936,7 @@ function CopyPanel({
                           {why[x.status]}
                           {x.existingId && (
                             <>
-                              {' · '}
+                              {' '}
                               <button type="button" className="link" onClick={() => onOpen(x.existingId!)}>
                                 Open
                               </button>

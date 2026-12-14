@@ -189,7 +189,13 @@ export function RouteTimetable({ airline, db, route, onChange }: { airline: Airl
                 <tbody>
                   <tr className="tt-group">
                     <td colSpan={cols}>
-                      {si === 0 ? 'Year-round' : `${season?.name || 'Season'} · ${formatMonths(season?.months || [])}`}
+                      {si === 0 ? (
+                        'Year-round'
+                      ) : (
+                        <>
+                          {season?.name || 'Season'} <span className="tt-months">{formatMonths(season?.months || [])}</span>
+                        </>
+                      )}
                       {onChange && edited && (
                         <button type="button" className="link" onClick={() => onChange((r) => editService(r, si, ({ times: _t, ...s }) => s))}>
                           Reset

@@ -8,7 +8,7 @@ import { arrGate, depGate } from '../lib/gates';
 import { airlineCode, arrivalLocal, convertMinutes, homeZone, operatesOn, legByNum, type Leg } from '../lib/timetable';
 import { rotationSignature, tailFor, tailNeighbours } from '../lib/rotations';
 import type { Airline } from '../lib/types';
-import { linkHandler, navigate } from '../router';
+import { linkHandler, navigate, useSearch } from '../router';
 import { useSort } from '../lib/useSort';
 import type { YMD } from '../lib/time';
 import { cabinOn, cabinTotal } from '../lib/cabins';
@@ -19,6 +19,7 @@ import { Clock, TimeToggle, useTimeMode } from '../components/Time';
 
 export function FlightPage({ airline, db, num }: { airline: Airline; db: AirportDb; num: number }) {
   const [mode] = useTimeMode();
+  const search = useSearch();
   const home = homeZone(airline, db);
   const code = airlineCode(airline);
   const leg = legByNum(airline, db, num);
@@ -55,7 +56,7 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
   const pairArr = pair ? arrivalLocal(pair, db, today) : 0;
 
   // ?date= picks the day (e.g. following one aircraft from flight to flight); else the next day it flies.
-  const asked = parseYmd(new URLSearchParams(location.search).get('date') || '');
+  const asked = parseYmd(new URLSearchParams(search).get('date') || '');
   const start = asked && operatesOn(leg, asked, airline.seasons) ? asked : today;
   const upcoming = [];
   for (let i = 0; i < 60 && upcoming.length < 7; i++) {
@@ -85,7 +86,9 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
           <span className="flight-no mono">
             {code} {leg.num}
           </span>
-          <span className="fh-sub">{daysLabel(leg.days)}{season ? ` · ${season.name}` : ''}</span>
+          <span className="fh-sub">
+            {daysLabel(leg.days)} {season && <span className="fh-season">{season.name}</span>}
+          </span>
           <span className="spacer" />
           <TimeToggle homeLabel={home.label} dark />
         </div>
@@ -148,7 +151,9 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
                         <span className="mono strong">{code} {prevHop.leg.num}</span>
                         <span>{prevHop.leg.from} → {prevHop.leg.to}</span>
                         <span className="muted">
-                          {formatYmd(prevHop.date)} · lands <Clock min={show(arrivalLocal(prevHop.leg, db, prevHop.date), db.byCode.get(prevHop.leg.to)!.tz, prevHop.date)} />
+                          {formatYmd(prevHop.date)}
+                          <br />
+                          Lands <Clock min={show(arrivalLocal(prevHop.leg, db, prevHop.date), db.byCode.get(prevHop.leg.to)!.tz, prevHop.date)} />
                         </span>
                       </a>
                     ) : <span />}
@@ -158,7 +163,9 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
                         <span className="mono strong">{code} {nextHop.leg.num}</span>
                         <span>{nextHop.leg.from} → {nextHop.leg.to}</span>
                         <span className="muted">
-                          {formatYmd(nextHop.date)} · leaves <Clock min={show(nextHop.leg.dep, db.byCode.get(nextHop.leg.from)!.tz, nextHop.date)} />
+                          {formatYmd(nextHop.date)}
+                          <br />
+                          Leaves <Clock min={show(nextHop.leg.dep, db.byCode.get(nextHop.leg.from)!.tz, nextHop.date)} />
                         </span>
                       </a>
                     ) : <span />}
@@ -181,7 +188,11 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
                 </span>
               ))}
             </div>
-            {season && <div className="muted">{season.name} · {formatMonths(season.months)}</div>}
+            {season && (
+              <div className="fp-season-line">
+                <b>{season.name}</b> <span className="muted">{formatMonths(season.months)}</span>
+              </div>
+            )}
           </section>
 
           {pair && (

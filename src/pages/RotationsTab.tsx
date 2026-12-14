@@ -6,7 +6,7 @@ import { useSort } from '../lib/useSort';
 
 const fleetLabel = (key: string) => {
   const { type, kind } = parseFleetKey(key);
-  return aircraftLabel(type) + (kind === 'premium' ? ' · Premium heavy' : '');
+  return aircraftLabel(type) + (kind === 'premium' ? ' Premium heavy' : '');
 };
 import { MONTHS } from '../lib/schedule';
 import { addDays, DAYS, hhmm, mod, offsetOnDate } from '../lib/time';
@@ -146,8 +146,8 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
         {error && <span className="error">{error}</span>}
         {snap && (
           <span className={stale ? 'warn-text' : 'muted'}>
-            {stale ? 'Out of date · ' : ''}
-            {MONTHS[snap.month - 1]} · {new Date(snap.generatedAt).toLocaleString()}
+            {stale && <span className="warn-badge">Out of date</span>}
+            {MONTHS[snap.month - 1]} rotations, built {new Date(snap.generatedAt).toLocaleString()}
           </span>
         )}
       </div>
@@ -174,7 +174,10 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
                   title="Show only these in the rotations below"
                   onClick={() => setTypeFilter(filter === type ? '' : type)}
                 >
-                  <td>{fleetLabel(type)}</td>
+                  <td>
+                    {aircraftLabel(parseFleetKey(type).type)}
+                    {parseFleetKey(type).kind === 'premium' && <span className="tag premium">Premium heavy</span>}
+                  </td>
                   <td className="num">{t.n}</td>
                   <td className="num">{t.n + spares(t.n)}</td>
                   <td className="num">{(t.block / t.n / 7 / 60).toFixed(1)}</td>
@@ -194,7 +197,10 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
           </table></div>
           {snap.unassigned > 0 && <p className="warn-text">{snap.unassigned} flights/wk have no aircraft.</p>}
 
-          <h2>Rotations · {home.label} time</h2>
+          <h2 className="with-tools">
+            <span>Rotations</span>
+            <span className="h2-note">{home.label} time</span>
+          </h2>
           <div className="board-controls rot-controls">
             <select aria-label="Aircraft type" value={filter} onChange={(e) => setTypeFilter(e.target.value)}>
               <option value="">All types ({total})</option>
@@ -326,9 +332,9 @@ function Gantt({
             <div className="g-row">
               <a className="g-label" href={aircraftHref(airline.slug, ac.tail)} onClick={linkHandler(aircraftHref(airline.slug, ac.tail))}>
                 <span className="mono">{ac.tail}</span>
-                <span className="g-actype" title={aircraftLabel(ac.type) + (ac.cabin === 'premium' ? ' · Premium heavy' : '')}>
+                <span className="g-actype" title={aircraftLabel(ac.type) + (ac.cabin === 'premium' ? ', premium heavy' : '')}>
                   {aircraftLabel(ac.type)}
-                  {ac.cabin === 'premium' ? ' · Premium' : ''}
+                  {ac.cabin === 'premium' && <span className="tag premium mini">Prem</span>}
                 </span>
                 <span className="muted g-hours">{(ac.blockMinutes / 7 / 60).toFixed(1)}h</span>
               </a>

@@ -3,7 +3,7 @@ import type { AirportDb } from '../lib/airports';
 import { aircraftById, aircraftLabel } from '../lib/aircraft';
 import { cabinTotal } from '../lib/cabins';
 import { addDays, DAYS, hhmm, mod, nowIn, offsetOnDate, weekday, ymdString, type YMD } from '../lib/time';
-import { airlineCode, arrivalLocal, homeZone } from '../lib/timetable';
+import { airlineCode, arrivalLocal, homeZone, operatesOn } from '../lib/timetable';
 import { aircraftByTail, rotationSignature, rotationWeek, weekInstances } from '../lib/rotations';
 import type { Airline } from '../lib/types';
 import { linkHandler } from '../router';
@@ -15,10 +15,15 @@ import { CabinBar } from '../components/AircraftBits';
 const WEEK = 7 * 1440;
 type Inst = ReturnType<typeof weekInstances>[number];
 
-/** The next date (from today, at the flight's origin) a weekday falls on. */
-function nextOn(db: AirportDb, inst: Inst): YMD {
+/** The next date (from today, at the flight's origin) on its weekday that the flight operates (seasonal ones may be months away). */
+function nextOn(airline: Airline, db: AirportDb, inst: Inst): YMD {
   const today = nowIn(db.byCode.get(inst.leg.from)!.tz).ymd;
-  return addDays(today, mod(inst.day - weekday(today.y, today.m, today.d), 7));
+  const first = addDays(today, mod(inst.day - weekday(today.y, today.m, today.d), 7));
+  for (let w = 0; w < 54; w++) {
+    const d = addDays(first, 7 * w);
+    if (operatesOn(inst.leg, d, airline.seasons)) return d;
+  }
+  return first;
 }
 
 export function AircraftPage({ airline, db, tail }: { airline: Airline; db: AirportDb; tail: string }) {
@@ -65,9 +70,7 @@ export function AircraftPage({ airline, db, tail }: { airline: Airline; db: Airp
         <div className="fh-top">
           <span className="flight-no mono">{ac.tail}</span>
           <span className="fh-sub">
-            {aircraftLabel(ac.type)}
-            {type ? ` · ${type.manufacturer}` : ''}
-            {ac.cabin === 'premium' ? ' · Premium heavy' : ''}
+            {aircraftLabel(ac.type)} {type && <span className="fh-maker">{type.manufacturer}</span>}
           </span>
           <span className="spacer" />
           <TimeToggle homeLabel={home.label} dark />
@@ -77,7 +80,7 @@ export function AircraftPage({ airline, db, tail }: { airline: Airline; db: Airp
         <div className="flight-info">
           {stale && <p className="warn-text">Rotations are out of date: press Update in the Rotations tab.</p>}
           <section className="fp-section">
-            <div className="fp-label">Cabin</div>
+            <div className="fp-label">Cabin {ac.cabin === 'premium' && <span className="tag premium">Premium heavy</span>}</div>
             {layout && cabinTotal(layout) > 0 ? <CabinBar cabin={layout} /> : null}
             <div className="muted">{seats} seats</div>
           </section>
@@ -97,7 +100,7 @@ export function AircraftPage({ airline, db, tail }: { airline: Airline; db: Airp
                   const a = Math.max(s0, 0);
                   const b = Math.min(s0 + inst.leg.block, WEEK);
                   if (b <= a) return null;
-                  const href = `/${airline.slug}/flight/${inst.leg.num}?date=${ymdString(nextOn(db, inst))}`;
+                  const href = `/${airline.slug}/flight/${inst.leg.num}?date=${ymdString(nextOn(airline, db, inst))}`;
                   const title = `${code}${inst.leg.num} ${inst.leg.from}→${inst.leg.to} ${DAYS[Math.floor(start / 1440)]} ${hhmm(start)}`;
                   return <a key={`${inst.id}-${wrap}`} href={href} onClick={linkHandler(href)} title={title} aria-label={title} style={{ left: `${(a / WEEK) * 100}%`, width: `${((b - a) / WEEK) * 100}%` }} />;
                 })}
@@ -156,7 +159,7 @@ export function TailLegs({ airline, db, legs, monday, mode }: { airline: Airline
             const date = addDays(monday, i.day);
             const a = db.byCode.get(i.leg.from)!;
             const b = db.byCode.get(i.leg.to)!;
-            const href = `/${airline.slug}/flight/${i.leg.num}?date=${ymdString(nextOn(db, i))}`;
+            const href = `/${airline.slug}/flight/${i.leg.num}?date=${ymdString(nextOn(airline, db, i))}`;
             return (
               <tr key={i.id}>
                 <td>{DAYS[i.day]}</td>

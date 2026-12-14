@@ -2101,6 +2101,93 @@ tr.click-row:hover {
 .tag.premium {
   color: var(--brand);
 }
+.tag.mini {
+  margin-left: 4px;
+  padding: 0 3px;
+  font-size: 9px;
+  line-height: 13px;
+}
+.fp-label .tag {
+  font-weight: 500;
+}
+.count-badge {
+  display: inline-block;
+  min-width: 16px;
+  margin-left: 6px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+.warn-badge {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 6px;
+  background: #f2c94c;
+  color: #111;
+  font-weight: 600;
+}
+.stat-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.stat-chips > span {
+  padding: 2px 8px;
+  background: var(--bg-alt);
+  color: var(--muted);
+  font-size: 12px;
+}
+.stat-chips b {
+  color: var(--text);
+}
+.h2-note {
+  font-size: 12px;
+  font-weight: 400;
+  color: #bbb;
+}
+.board-kind {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  background: #f2c94c;
+  color: #111;
+}
+.board-tz {
+  display: block;
+  font-size: 11px;
+  color: #aaa;
+  text-align: right;
+}
+.fh-maker {
+  margin-left: 4px;
+  color: #999;
+}
+.fh-season {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid #777;
+  font-size: 12px;
+}
+.fp-season-line {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.tt-months {
+  margin-left: 6px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.tt-facts {
+  display: flex;
+  gap: 10px;
+}
 table.cabins td,
 table.cabins th {
   padding-left: 4px;

@@ -369,7 +369,7 @@ await check('map: arcs, airports and tooltip', async () => {
   });
   await hit.dispatchEvent('mousemove', { clientX: pt.x, clientY: pt.y, bubbles: true });
   await page.locator('.tooltip', { hasText: 'LHR ⇄ JFK' }).waitFor();
-  assert.match(await page.locator('.tooltip').innerText(), /7h 31m · B777-300ER/);
+  assert.match(await page.locator('.tooltip').innerText(), /7h 31m B777-300ER/);
   await page.getByRole('button', { name: 'Close editor' }).click();
   await hit.dispatchEvent('click');
   await page.locator('.editor-panel .panel-title', { hasText: 'LHR ⇄ JFK' }).waitFor();
@@ -629,9 +629,10 @@ await check('rotations: built only on Update', async () => {
   // Tapping another day picks that day's aircraft.
   const second = page.locator('.upcoming tbody tr').nth(1);
   const secondReg = await second.locator('td.mono').innerText();
-  await second.click();
-  await page.waitForURL((u) => /date=/.test(u.search));
-  await page.locator('.upcoming tbody tr.on').first().waitFor();
+  const secondDate = await second.locator('td').first().innerText();
+  await second.locator('td').first().click();
+  // The picked day moves to the top of the list, highlighted, with its aircraft.
+  await page.locator('.upcoming tbody tr.on', { hasText: secondDate }).waitFor();
   assert.equal(await page.locator('a.fp-reg').innerText(), secondReg);
   // Registrations link to the aircraft.
   await page.locator('.upcoming tbody tr.on a.tail-link').click();
@@ -667,19 +668,19 @@ await check('cabins: layouts, premium-heavy route, own fleet in rotations', asyn
   await page.getByRole('link', { name: 'Rotations' }).click();
   await page.getByText(/Out of date/).waitFor();
   await page.getByRole('button', { name: 'Update' }).click();
-  await page.locator('.fleet-needed td', { hasText: '787-9 · Premium heavy' }).waitFor();
+  await page.locator('.fleet-needed td', { hasText: /787-9\s*Premium heavy/ }).waitFor();
   // Filter the chart to one type, from the menu or the fleet table.
   const all = await page.locator('.g-row:not(.g-head)').count();
   await page.getByLabel('Aircraft type').selectOption({ label: await page.getByLabel('Aircraft type').locator('option', { hasText: 'Premium heavy' }).first().innerText() });
   const prem = await page.locator('.g-row:not(.g-head)').count();
   assert.ok(prem > 0 && prem < all, `${prem} of ${all}`);
-  assert.ok((await page.locator('.g-actype').allInnerTexts()).every((t) => /787-9 · Premium/.test(t)));
+  assert.ok((await page.locator('.g-actype').allInnerTexts()).every((t) => /787-9\s*Prem/.test(t)));
   assert.equal(await page.locator('.g-type').count(), 0); // no type headings any more
   await page.getByLabel('Aircraft type').selectOption('');
   assert.equal(await page.locator('.g-row:not(.g-head)').count(), all);
-  await page.locator('.fleet-needed tbody tr', { hasText: '787-9 · Premium heavy' }).click();
+  await page.locator('.fleet-needed tbody tr', { hasText: /787-9\s*Premium heavy/ }).click();
   assert.equal(await page.locator('.g-row:not(.g-head)').count(), prem);
-  await page.locator('.fleet-needed tbody tr', { hasText: '787-9 · Premium heavy' }).click();
+  await page.locator('.fleet-needed tbody tr', { hasText: /787-9\s*Premium heavy/ }).click();
   assert.equal(await page.locator('.g-row:not(.g-head)').count(), all);
   await page.getByLabel('Aircraft type').selectOption({ index: 1 });
   assert.ok((await page.locator('.g-row:not(.g-head)').count()) < all);
@@ -1071,7 +1072,7 @@ await check('phone: view-first layout, editing behind menus', async () => {
   await m.getByLabel('Period').selectOption('7');
   await m.getByRole('button', { name: 'Done' }).click();
   assert.ok(!(await m.getByLabel('Period').isVisible()));
-  await m.getByRole('button', { name: 'Filters · 1' }).waitFor();
+  await m.getByRole('button', { name: 'Filters 1' }).waitFor();
   // Route list as cards; tapping shows its flights.
   const card = m.locator('.m-route').first();
   await card.click();
@@ -1118,9 +1119,9 @@ await check('phone: view-first layout, editing behind menus', async () => {
   const opt = await m.getByLabel('Add country').locator('option').nth(1).getAttribute('value');
   await m.getByLabel('Add country').selectOption(opt);
   await m.getByRole('button', { name: 'Done' }).click();
-  await m.getByRole('button', { name: 'Filters · 1' }).waitFor();
+  await m.getByRole('button', { name: 'Filters 1' }).waitFor();
   assert.ok((await m.locator('tr.route-row').count()) <= all);
-  await m.getByRole('button', { name: 'Filters · 1' }).click();
+  await m.getByRole('button', { name: 'Filters 1' }).click();
   await m.getByRole('button', { name: 'Clear filters' }).click();
   await m.getByRole('button', { name: 'Done' }).click();
   await m.locator('tr.route-row').first().click();

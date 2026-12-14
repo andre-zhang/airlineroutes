@@ -460,16 +460,16 @@ function PairInfo({ pair, units }: { pair: Pair; units: Units }) {
       <div className="muted">
         {pair.a.city} – {pair.b.city}
       </div>
-      <div>
-        {formatDistance(pair.km, units)} · {pair.weekly}/wk each way
+      <div className="tt-facts">
+        <span>{formatDistance(pair.km, units)}</span>
+        <span>{pair.weekly}/wk each way</span>
       </div>
       {pair.routes.map(({ route, services }) => {
         const mix = aircraftMix({ count: 0, per: 'day', runs: services.flatMap((s) => s.runs) });
         const ac = aircraftById(mix[0]?.id);
         return (
           <div key={route.id} className="tt-route">
-            {formatDuration(blockMinutes(pair.km, ac?.cruiseKmh))} ·{' '}
-            {mix.map((m) => aircraftLabel(m.id)).join(', ') || 'no aircraft'}
+            <b>{formatDuration(blockMinutes(pair.km, ac?.cruiseKmh))}</b> {mix.map((m) => aircraftLabel(m.id)).join(', ') || 'no aircraft'}
           </div>
         );
       })}

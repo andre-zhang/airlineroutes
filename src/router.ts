@@ -43,3 +43,15 @@ export function linkHandler(to: string) {
     navigate(to);
   };
 }
+
+/** The query string, re-read on every navigation (e.g. ?date= changing on the same page). */
+export function useSearch(): string {
+  const [search, setSearch] = useState(location.search);
+  useEffect(() => {
+    const on = () => setSearch(location.search);
+    window.addEventListener('popstate', on);
+    on();
+    return () => window.removeEventListener('popstate', on);
+  }, []);
+  return search;
+}

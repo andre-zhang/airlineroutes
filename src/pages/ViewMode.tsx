@@ -74,7 +74,7 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
       {mobile && (
         <div className="m-toolbar">
           <button type="button" className={nFilters ? 'primary' : ''} onClick={() => setFiltersOpen(true)}>
-            Filters{nFilters ? ` · ${nFilters}` : ''}
+            Filters{nFilters ? <> <span className="count-badge">{nFilters}</span></> : null}
           </button>
           <span className="muted">
             {shown.length} routes
@@ -173,7 +173,9 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
                       </span>
                       <span className="muted num">{mix.map((m) => aircraftLabel(m.id)).join(', ') || '—'}</span>
                       <span className="muted small">
-                        {formatDistance(stats.km, airline.units)} · {formatDuration(blockMinutes(stats.km, aircraftById(mix[0]?.id)?.cruiseKmh))}
+                        {formatDistance(stats.km, airline.units)}
+                        <br />
+                        {formatDuration(blockMinutes(stats.km, aircraftById(mix[0]?.id)?.cruiseKmh))}
                       </span>
                     </div>
                     {open && timetable(route)}

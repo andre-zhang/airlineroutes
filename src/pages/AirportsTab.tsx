@@ -123,7 +123,9 @@ function AirportPage({ airline, db, update, code, routes }: { airline: Airline; 
         </button>
       </div>
       <div className="muted">
-        {a.name} · {a.countryName}
+        {a.name}
+        <br />
+        {a.countryName}
       </div>
       {renaming && (
         <div className="airport-fields">
