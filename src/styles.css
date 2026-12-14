@@ -2249,3 +2249,22 @@ table.copy-list tr.far td:first-child {
 table.copy-list td:first-child {
   white-space: nowrap;
 }
+.fp-steps {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: start;
+  gap: 2px 12px;
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+.fp-to .fp-steps {
+  justify-content: end;
+}
+.fp-steps dt {
+  color: var(--muted);
+}
+.fp-steps dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}

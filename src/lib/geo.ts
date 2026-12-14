@@ -34,11 +34,22 @@ export const DEFAULT_CRUISE_KMH = 840;
  * Rough scheduled block time in minutes: cruise leg at ~92% of cruise speed
  * (climb/descent and routing), plus fixed taxi/climb overhead.
  */
+/** Taxi from the gate to the runway, and from the runway to the gate. */
+export const TAXI_OUT = 10;
+export const TAXI_IN = 10;
+/** Climbing and descending take longer than cruising the same distance. */
+export const climbAllowance = (cruiseKmh: number) => (cruiseKmh < 700 ? 8 : 12);
+
+/** Minutes in the air, wheels up to wheels down (no wind). */
+export function airMinutes(km: number, cruiseKmh: number = DEFAULT_CRUISE_KMH): number {
+  const routing = 1.04; // real tracks are longer than the great circle
+  return ((km * routing) / (cruiseKmh * 0.92)) * 60 + climbAllowance(cruiseKmh);
+}
+
+/** Block time, gate to gate: taxi out, the flight, taxi in. */
 export function blockMinutes(km: number, cruiseKmh: number = DEFAULT_CRUISE_KMH): number {
   if (!(km > 0)) return 0;
-  const overhead = cruiseKmh < 700 ? 20 : 30;
-  const routing = 1.04; // real tracks are longer than the great circle
-  return Math.round(((km * routing) / (cruiseKmh * 0.92)) * 60 + overhead);
+  return Math.round(TAXI_OUT + airMinutes(km, cruiseKmh) + TAXI_IN);
 }
 
 export function formatDuration(minutes: number): string {

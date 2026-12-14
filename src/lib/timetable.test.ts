@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { buildDb } from './airports';
-import { gapFor, planRoute, timetable, directionalBlock, operatesOn, arrivalLocal, homeZone, minTurn } from './timetable';
+import { gapFor, planRoute, timetable, directionalBlock, operatesOn, arrivalLocal, homeZone, minTurn, groundTimes } from './timetable';
 import { boardRows, depGate, gatePlan } from './gates';
 import { buildRotations, rotationWeek, weekInstances, peakMonth, rotationSignature, tailFor } from './rotations';
 import { tzOffset, offsetOnDate, hhmm, parseHhmm, ymdString } from './time';
@@ -207,14 +207,16 @@ describe('schedule optimiser', () => {
 });
 
 describe('turnarounds and the repeating week', () => {
-  it('turns by size: under 100 seats 30 min, 100-200 seats 45, over 200 seats 60', async () => {
+  it('turns round in deplaning plus boarding time, by size', async () => {
     const { minTurn } = await import('./timetable');
-    expect(minTurn('dash8-400')).toBe(30);
-    expect(minTurn('e195')).toBe(45);
-    expect(minTurn('a220-300')).toBe(45);
-    expect(minTurn('b757-200')).toBe(45);
-    expect(minTurn('a321neo')).toBe(60);
-    expect(minTurn('b787-9')).toBe(60);
+    expect(groundTimes('dash8-400')).toEqual({ board: 15, deplane: 10 });
+    expect(minTurn('dash8-400')).toBe(25);
+    expect(minTurn('e195')).toBe(40);
+    expect(minTurn('a220-300')).toBe(40);
+    expect(minTurn('b757-200')).toBe(40);
+    expect(minTurn('b787-9')).toBe(55);
+    expect(groundTimes('a340-600')).toEqual({ board: 45, deplane: 25 });
+    expect(minTurn('a340-600')).toBe(70);
   });
 
   it('every jet flies a connected week, turns round in time, and is the jet that lands into Monday', async () => {
@@ -288,7 +290,7 @@ describe('airport names', () => {
 });
 
 describe('gates', () => {
-  it('never puts two flights at one gate at once, and uses all the piers', () => {
+  it('never puts two flights at one gate at once, and spreads across piers', () => {
     const S = (count: number, ac: string) => svc(count, 'day', ac);
     const al = airline([
       route('YYZ', 'YUL', S(10, 'a220-300')), route('YYZ', 'YOW', S(8, 'a220-300')), route('YYZ', 'YVR', S(6, 'a321neo')),
@@ -298,10 +300,9 @@ describe('gates', () => {
     ]);
     const d = { y: 2026, m: 7, d: 15 };
     const plan = gatePlan(al, db, 'YYZ', d);
-    const board = (a: string) => (a.startsWith('b') || a.startsWith('a35') ? 60 : 45);
     const ev = [
-      ...boardRows(al, db, 'YYZ', d, 'dep').map((r) => ({ g: plan.get(`dep|${r.leg.num}|2026-07-15`)!, s: r.time - board(r.leg.aircraft), e: r.time + 15 })),
-      ...boardRows(al, db, 'YYZ', d, 'arr').map((r) => ({ g: plan.get(`arr|${r.leg.num}|${r.depDate.y}-${String(r.depDate.m).padStart(2, '0')}-${String(r.depDate.d).padStart(2, '0')}`)!, s: r.time, e: r.time + 25 })),
+      ...boardRows(al, db, 'YYZ', d, 'dep').map((r) => ({ g: plan.get(`dep|${r.leg.num}|2026-07-15`)!, s: r.time - groundTimes(r.leg.aircraft).board, e: r.time + 5 })),
+      ...boardRows(al, db, 'YYZ', d, 'arr').map((r) => ({ g: plan.get(`arr|${r.leg.num}|${r.depDate.y}-${String(r.depDate.m).padStart(2, '0')}-${String(r.depDate.d).padStart(2, '0')}`)!, s: r.time, e: r.time + groundTimes(r.leg.aircraft).deplane })),
     ];
     expect(ev.length).toBeGreaterThan(100);
     for (const x of ev) expect(x.g).toMatch(/^[A-F]\d+$/);
@@ -309,9 +310,9 @@ describe('gates', () => {
       for (let j = i + 1; j < ev.length; j++)
         if (ev[i].g === ev[j].g) expect(ev[i].e <= ev[j].s || ev[j].e <= ev[i].s).toBe(true);
     const piers = new Set(ev.map((x) => x.g[0]));
-    expect([...piers].sort().join('')).toBe('ABCDEF');
-    expect(new Set(ev.map((x) => x.g)).size).toBeGreaterThanOrEqual(12);
-    expect(minTurn('a220-300')).toBe(45);
+    expect(piers.size).toBeGreaterThanOrEqual(3);
+    expect([...piers].some((p) => 'ABC'.includes(p)) && [...piers].some((p) => 'DEF'.includes(p))).toBe(true);
+    expect(new Set(ev.map((x) => x.g)).size).toBeGreaterThanOrEqual(8);
   });
   it('gives airports the airline does not run their own gate names, varying by day, without clashes', async () => {
     const { outstationGates } = await import('./gates');
@@ -332,8 +333,8 @@ describe('gates', () => {
         const plan = gatePlan(al, db, c, d);
         const ymd = `2026-07-${String(d.d).padStart(2, '0')}`;
         const ev = [
-          ...boardRows(al, db, c, d, 'dep').map((r) => ({ g: plan.get(`dep|${r.leg.num}|${ymd}`)!, s: r.time - 45, e: r.time + 15 })),
-          ...boardRows(al, db, c, d, 'arr').map((r) => ({ g: plan.get(`arr|${r.leg.num}|${r.depDate.y}-${String(r.depDate.m).padStart(2, '0')}-${String(r.depDate.d).padStart(2, '0')}`)!, s: r.time, e: r.time + 25 })),
+          ...boardRows(al, db, c, d, 'dep').map((r) => ({ g: plan.get(`dep|${r.leg.num}|${ymd}`)!, s: r.time - groundTimes(r.leg.aircraft).board, e: r.time + 5 })),
+          ...boardRows(al, db, c, d, 'arr').map((r) => ({ g: plan.get(`arr|${r.leg.num}|${r.depDate.y}-${String(r.depDate.m).padStart(2, '0')}-${String(r.depDate.d).padStart(2, '0')}`)!, s: r.time, e: r.time + groundTimes(r.leg.aircraft).deplane })),
         ];
         for (const x of ev) {
           expect(x.g).toBeTruthy();

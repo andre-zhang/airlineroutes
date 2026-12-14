@@ -1,8 +1,8 @@
 // Gates: each airport's flights for a day, given gates so that no two use one at once.
 //
-// A departure holds its gate from boarding (30, 45 or 60 minutes before, by
-// aircraft size) until 15 minutes after pushback; an arrival holds it for 25
-// minutes.
+// A departure holds its gate from the start of boarding (15–45 minutes
+// before, by aircraft size) until just after pushback; an arrival holds it
+// while everyone gets off (10–25 minutes).
 //
 // The airline's own hubs (or, with no hubs set, any airport with 10 or more
 // routes) have domestic piers A–C and international piers D–F. Each
@@ -16,9 +16,8 @@
 // airport, and the pick changes from day to day.
 
 import type { AirportDb } from './airports';
-import { aircraftById } from './aircraft';
 import { addDays, ymdString, type YMD } from './time';
-import { arrivalLocal, hash, operatesOn, rng, timetable, type Leg } from './timetable';
+import { arrivalLocal, groundTimes, hash, operatesOn, rng, timetable, type Leg } from './timetable';
 import type { Airline } from './types';
 
 export type Kind = 'dep' | 'arr';
@@ -54,10 +53,7 @@ export function boardRows(airline: Airline, db: AirportDb, airport: string, date
   return rows.sort((a, b) => a.time - b.time || a.leg.num - b.leg.num);
 }
 
-const boarding = (aircraft: string) => {
-  const seats = aircraftById(aircraft)?.seats ?? 150;
-  return seats < 100 ? 30 : seats <= 200 ? 45 : 60;
-};
+const PUSHBACK = 5; // the gate is clear a few minutes after the doors close
 const BUFFER = 5; // minutes a gate stands empty between users
 
 const key = (kind: Kind, leg: Leg, depDate: YMD) => `${kind}|${leg.num}|${ymdString(depDate)}`;
@@ -75,8 +71,8 @@ export function gatePlan(airline: Airline, db: AirportDb, airport: string, date:
 
   const here = db.byCode.get(airport);
   const events = [
-    ...boardRows(airline, db, airport, date, 'dep').map((r) => ({ ...r, kind: 'dep' as Kind, start: r.time - boarding(r.leg.aircraft), end: r.time + 15 })),
-    ...boardRows(airline, db, airport, date, 'arr').map((r) => ({ ...r, kind: 'arr' as Kind, start: r.time, end: r.time + 25 })),
+    ...boardRows(airline, db, airport, date, 'dep').map((r) => ({ ...r, kind: 'dep' as Kind, start: r.time - groundTimes(r.leg.aircraft).board, end: r.time + PUSHBACK })),
+    ...boardRows(airline, db, airport, date, 'arr').map((r) => ({ ...r, kind: 'arr' as Kind, start: r.time, end: r.time + groundTimes(r.leg.aircraft).deplane })),
   ].sort((a, b) => a.start - b.start || a.leg.num - b.leg.num);
 
   // With no hubs set, airports with 10 or more routes count as the airline's own.

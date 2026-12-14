@@ -1,11 +1,11 @@
 import type { AirportDb } from '../lib/airports';
 import { AirportLink } from '../components/AirportLink';
 import { aircraftById, aircraftLabel } from '../lib/aircraft';
-import { distanceKm, formatDistance, formatDuration } from '../lib/geo';
+import { distanceKm, formatDistance, formatDuration, TAXI_IN, TAXI_OUT } from '../lib/geo';
 import { formatMonths } from '../lib/schedule';
 import { addDays, DAYS, formatYmd, mod, nowIn, offsetOnDate, parseYmd, weekday, ymdString } from '../lib/time';
 import { arrGate, depGate } from '../lib/gates';
-import { airlineCode, arrivalLocal, convertMinutes, homeZone, operatesOn, legByNum, type Leg } from '../lib/timetable';
+import { airlineCode, arrivalLocal, convertMinutes, groundTimes, homeZone, operatesOn, legByNum, type Leg } from '../lib/timetable';
 import { rotationSignature, tailFor, tailNeighbours } from '../lib/rotations';
 import type { Airline } from '../lib/types';
 import { linkHandler, navigate, useSearch } from '../router';
@@ -43,6 +43,7 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
   const today = nowIn(a.tz).ymd;
   const show = (min: number, tz: string, date = today) => (mode === 'home' ? convertMinutes(min, tz, home.tz, date) : min);
   const arr = arrivalLocal(leg, db, today);
+  const ground = groundTimes(leg.aircraft);
   const season = leg.seasonId ? airline.seasons.find((s) => s.id === leg.seasonId) : undefined;
   const fresh = airline.rotations && airline.rotations.signature === rotationSignature(airline) ? airline.rotations : undefined;
   const ac = aircraftById(leg.aircraft);
@@ -121,6 +122,12 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
                 <Clock min={show(leg.dep, a.tz)} />
               </div>
               <span className="gate-chip">Gate {depGate(airline, db, leg, gateDay)}</span>
+              <dl className="fp-steps">
+                <dt>Boarding</dt>
+                <dd><Clock min={show(leg.dep - ground.board, a.tz)} /></dd>
+                <dt>Takeoff</dt>
+                <dd><Clock min={show(leg.dep + TAXI_OUT, a.tz)} /></dd>
+              </dl>
             </div>
             <div className="fp-to">
               <div className="fp-label">Arrives</div>
@@ -128,6 +135,12 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
                 <Clock min={show(arr, b.tz)} />
               </div>
               <span className="gate-chip">Gate {arrGate(airline, db, leg, gateDay)}</span>
+              <dl className="fp-steps">
+                <dt>Landing</dt>
+                <dd><Clock min={show(arr - TAXI_IN, b.tz)} /></dd>
+                <dt>Everyone off</dt>
+                <dd><Clock min={show(arr + ground.deplane, b.tz)} /></dd>
+              </dl>
             </div>
           </div>
 

@@ -473,7 +473,7 @@ export function registrationCountry(airline: Airline, db: AirportDb): string {
 }
 
 /** Bump when generated times change, so saved rotations show as out of date. */
-const SCHEDULE_VERSION = 7;
+const SCHEDULE_VERSION = 8;
 
 export function rotationSignature(airline: Airline): string {
   return String(hash(JSON.stringify([SCHEDULE_VERSION, retimeWindow(airline), airline.cabins || {}, airline.routes, airline.seasons, airline.hubs, airline.iata, airline.retime || {}])));

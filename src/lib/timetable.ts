@@ -16,7 +16,7 @@
 
 import { aircraftById } from './aircraft';
 import type { Airport, AirportDb } from './airports';
-import { bearing, distanceKm, DEFAULT_CRUISE_KMH } from './geo';
+import { airMinutes, bearing, climbAllowance, distanceKm, DEFAULT_CRUISE_KMH, TAXI_IN, TAXI_OUT } from './geo';
 import { aircraftMix, pairKey } from './schedule';
 import { mod, offsetOnDate, tzOffset, weekday, type YMD } from './time';
 import type { Airline, Retime, Route, RunTime, Season, Service } from './types';
@@ -106,16 +106,29 @@ function bankBonus(code: string, min: number): number {
 export function directionalBlock(km: number, aircraftId: string, brg: number): number {
   const ac = aircraftById(aircraftId);
   const cruise = ac?.cruiseKmh || DEFAULT_CRUISE_KMH;
-  const overhead = cruise < 700 ? 20 : 30;
   const wind = 1 - 0.06 * Math.sin((brg * Math.PI) / 180) * Math.min(1, km / 2000);
-  const air = ((km * 1.04) / (cruise * 0.92)) * 60 * wind;
-  return Math.max(25, Math.round((air + overhead) / 5) * 5);
+  const cruiseAir = airMinutes(km, cruise) - climbAllowance(cruise);
+  const air = cruiseAir * wind + climbAllowance(cruise);
+  return Math.max(25, Math.round((TAXI_OUT + air + TAXI_IN) / 5) * 5);
 }
 
-/** Minimum turnaround, by size: under 100 seats 30 min, 100–200 seats 45 min, over 200 seats 60 min. */
-export function minTurn(aircraftId: string): number {
+/**
+ * Time at the gate either side of a flight, by size (seats): boarding before
+ * pushback and deplaning after arrival.
+ *   under 100: board 15, deplane 10 · 100–200: 25, 15 · 201–300: 35, 20 · over 300: 45, 25
+ */
+export function groundTimes(aircraftId: string): { board: number; deplane: number } {
   const seats = aircraftById(aircraftId)?.seats ?? 150;
-  return seats < 100 ? 30 : seats <= 200 ? 45 : 60;
+  if (seats < 100) return { board: 15, deplane: 10 };
+  if (seats <= 200) return { board: 25, deplane: 15 };
+  if (seats <= 300) return { board: 35, deplane: 20 };
+  return { board: 45, deplane: 25 };
+}
+
+/** Minimum turnaround: everyone off, then everyone on. */
+export function minTurn(aircraftId: string): number {
+  const g = groundTimes(aircraftId);
+  return g.deplane + g.board;
 }
 
 // ---- planning ------------------------------------------------------------
