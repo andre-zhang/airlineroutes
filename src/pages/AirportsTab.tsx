@@ -140,7 +140,6 @@ function AirportPage({ airline, db, update, code, routes }: { airline: Airline; 
               aria-label="Display name"
             />
           </label>
-          <span className="muted">Shown on boards and across the app. Leave blank for “{orig.city}”.</span>
         </div>
       )}
 

@@ -833,7 +833,7 @@ await check('copy routes to another origin', async () => {
   const before = await api('northwind-air');
   const bos = before.routes.find((r) => r.to === 'BOS');
   await page.getByRole('button', { name: 'Copy routes' }).click();
-  await page.locator('.copy-routes').getByText('Tick routes in the table.').waitFor();
+  await page.locator('.copy-routes').getByText('Tick routes').waitFor();
   // In copy mode, clicking a row ticks it.
   for (const t of ['LHR ⇄ SYD', 'MAN ⇄ DUB', 'LHR ⇄ BOS']) await page.locator('tr.route-row', { hasText: t }).locator('td.mono').click();
   assert.equal(await page.locator('.editor-panel .panel-title', { hasText: 'Copy routes' }).count(), 1);
@@ -998,7 +998,7 @@ await check('rename slug', async () => {
   await page.getByRole('link', { name: 'Details' }).click();
   await page.getByLabel('Slug').fill('Bad Slug!');
   await page.getByRole('button', { name: 'Change' }).click();
-  await page.getByText('Use lowercase letters').waitFor();
+  await page.getByText('Lowercase letters, numbers, dashes').waitFor();
   await page.getByLabel('Slug').fill('northwind');
   await page.getByRole('button', { name: 'Change' }).click();
   await page.waitForURL(`${BASE}/northwind/details`);
@@ -1042,7 +1042,7 @@ await check('old one-way data is merged into two-way routes', async () => {
 await check('names without latin letters ask for a slug', async () => {
   await page.goto(BASE);
   await page.getByLabel('Name').fill('航空');
-  await page.getByText('Set a slug').waitFor();
+  await page.getByText('Slug: letters, numbers, dashes').waitFor();
   assert.ok(await page.getByRole('button', { name: 'Create' }).isDisabled());
   await page.getByLabel('Slug').fill('Kou Kuu');
   assert.equal(await page.getByLabel('Slug').inputValue(), 'kou-kuu');

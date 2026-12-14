@@ -555,7 +555,7 @@ function RouteForm({
           ))}
         </span>
       </div>
-      {route.cabin === 'premium' && noPremium.length > 0 && <p className="muted small">Regular layout: {noPremium.map(aircraftLabel).join(', ')}</p>}
+      {route.cabin === 'premium' && noPremium.length > 0 && <p className="muted small">No premium layout: {noPremium.map(aircraftLabel).join(', ')}</p>}
 
       <h4 className="bar">Year-round</h4>
       <ServiceEditor service={route.base} fleet={airline.fleet} km={km} onChange={(base) => onChange((r) => ({ ...r, base }))} />
@@ -911,10 +911,10 @@ function CopyPanel({
         <AirportInput db={db} value={origin} onChange={setOrigin} placeholder="New origin" aria-label="New origin" />
       </div>
       {sources.length === 0 ? (
-        <p className="muted">Tick routes in the table.</p>
+        <p className="muted">Tick routes</p>
       ) : !origin ? (
         <p className="muted">
-          {sources.length} {sources.length === 1 ? 'route' : 'routes'} ticked.
+          {sources.length} ticked
         </p>
       ) : (
         <table className="copy-list">

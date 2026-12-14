@@ -114,7 +114,7 @@ export function DetailsTab({
         <button
           disabled={slug === airline.slug}
           onClick={async () => {
-            if (!SLUG_RE.test(slug)) return setSlugError('Use lowercase letters, numbers and dashes');
+            if (!SLUG_RE.test(slug)) return setSlugError('Lowercase letters, numbers, dashes');
             try {
               await rename(slug);
             } catch (e) {

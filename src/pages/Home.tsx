@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatStamp } from '../lib/time';
 import { api } from '../api';
 import type { AirlineSummary } from '../lib/types';
 import { linkHandler, navigate } from '../router';
@@ -81,7 +82,7 @@ export function Home() {
             {busy ? 'Creating…' : 'Create'}
           </button>
         </div>
-        {name.trim() && !effectiveSlug && <p className="error">Set a slug using letters, numbers and dashes.</p>}
+        {name.trim() && !effectiveSlug && <p className="error">Slug: letters, numbers, dashes</p>}
         {error && <p className="error">{error}</p>}
       </form>
 
@@ -112,7 +113,7 @@ export function Home() {
                 </td>
                 <td className="mono m-hide">{a.slug}</td>
                 <td className="num">{a.routes}</td>
-                <td className="muted m-hide">{a.updatedAt ? new Date(a.updatedAt).toLocaleString() : ''}</td>
+                <td className="muted m-hide">{a.updatedAt ? formatStamp(a.updatedAt) : ''}</td>
               </tr>
             ))}
           </tbody>

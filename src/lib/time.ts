@@ -121,3 +121,11 @@ export const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'A
 export function formatYmd(d: YMD): string {
   return `${DAYS[weekday(d.y, d.m, d.d)]} ${d.d} ${MONTHS_SHORT[d.m - 1]}`;
 }
+
+/** A saved-at time, short: "14 Dec, 23:25" (with the year if it isn't this year). */
+export function formatStamp(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const year = d.getFullYear() !== new Date().getFullYear() ? ` ${d.getFullYear()}` : '';
+  return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}${year}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}

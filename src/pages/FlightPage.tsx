@@ -171,7 +171,9 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
                     ) : <span />}
                   </div>
                 ) : (
-                  <p className="muted small">{airline.rotations ? 'Rotations are out of date' : 'No rotations yet'}: press Update in the Rotations tab to assign aircraft.</p>
+                  <p>
+                    <span className="warn-badge">{airline.rotations ? 'Rotations out of date' : 'No rotations yet'}</span>
+                  </p>
                 )}
               </>
             ) : (

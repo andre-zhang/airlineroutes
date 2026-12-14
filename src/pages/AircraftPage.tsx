@@ -50,7 +50,7 @@ export function AircraftPage({ airline, db, tail }: { airline: Airline; db: Airp
       <div className="page">
         <h2 className="mono">{tail}</h2>
         <p className="muted">
-          {snap ? 'No aircraft with this registration in the current rotations.' : 'No rotations yet: press Update in the Rotations tab to assign aircraft.'}{' '}
+          {snap ? 'Not in current rotations' : 'No rotations yet'}{' '}
           <a href={`/${airline.slug}/rotations`} onClick={linkHandler(`/${airline.slug}/rotations`)}>
             Rotations
           </a>
@@ -78,7 +78,7 @@ export function AircraftPage({ airline, db, tail }: { airline: Airline; db: Airp
       </div>
       <div className="flight-body">
         <div className="flight-info">
-          {stale && <p className="warn-text">Rotations are out of date: press Update in the Rotations tab.</p>}
+          {stale && <span className="warn-badge">Rotations out of date</span>}
           <section className="fp-section">
             <div className="fp-label">Cabin {ac.cabin === 'premium' && <span className="tag premium">Premium heavy</span>}</div>
             {layout && cabinTotal(layout) > 0 ? <CabinBar cabin={layout} /> : null}
@@ -106,7 +106,6 @@ export function AircraftPage({ airline, db, tail }: { airline: Airline; db: Airp
                 })}
               </div>
             </div>
-            <div className="muted small">{home.label} time</div>
           </section>
 
           <section className="fp-section">

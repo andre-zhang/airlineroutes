@@ -9,7 +9,7 @@ const fleetLabel = (key: string) => {
   return aircraftLabel(type) + (kind === 'premium' ? ' Premium heavy' : '');
 };
 import { MONTHS } from '../lib/schedule';
-import { addDays, DAYS, hhmm, mod, offsetOnDate } from '../lib/time';
+import { addDays, DAYS, formatStamp, hhmm, mod, offsetOnDate } from '../lib/time';
 import { airlineCode, homeZone } from '../lib/timetable';
 import { MAX_WINDOW, peakMonth, retimeWindow, rotationSignature, rotationWeek, weekInstances } from '../lib/rotations';
 import type { Airline, RotationAircraft } from '../lib/types';
@@ -111,7 +111,7 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
             </option>
           ))}
         </select>
-        <label className="retime-window" title="How far Update may move generated departure and return times to need fewer aircraft. Times you set by hand never move.">
+        <label className="retime-window">
           Adjust times ±
           <input
             type="number"
@@ -147,7 +147,7 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
         {snap && (
           <span className={stale ? 'warn-text' : 'muted'}>
             {stale && <span className="warn-badge">Out of date</span>}
-            {MONTHS[snap.month - 1]} rotations, built {new Date(snap.generatedAt).toLocaleString()}
+            Updated {formatStamp(snap.generatedAt)}
           </span>
         )}
       </div>
@@ -161,9 +161,9 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
                 {tSort.th('aircraft', 'Aircraft')}
                 {tSort.th('n', 'In rotation', 'num')}
                 {tSort.th('spares', 'With spares', 'num')}
-                {tSort.th('block', 'Block h/day each', 'num')}
+                {tSort.th('block', 'Block h/day', 'num')}
                 {tSort.th('flights', 'Flights/wk', 'num')}
-                {tSort.th('routes', 'Routes/jet', 'num', 'Average number of different routes each aircraft flies in a week')}
+                {tSort.th('routes', 'Routes/jet', 'num')}
               </tr>
             </thead>
             <tbody>
@@ -171,7 +171,6 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
                 <tr
                   key={type}
                   className={`click-row${filter === type ? ' on' : ''}`}
-                  title="Show only these in the rotations below"
                   onClick={() => setTypeFilter(filter === type ? '' : type)}
                 >
                   <td>
@@ -195,7 +194,7 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
               </tr>
             </tbody>
           </table></div>
-          {snap.unassigned > 0 && <p className="warn-text">{snap.unassigned} flights/wk have no aircraft.</p>}
+          {snap.unassigned > 0 && <p className="warn-text">{snap.unassigned} flights/wk unassigned</p>}
 
           <h2 className="with-tools">
             <span>Rotations</span>
