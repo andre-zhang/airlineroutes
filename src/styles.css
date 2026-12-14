@@ -1436,13 +1436,33 @@ h2.with-tools .seg button {
   position: absolute;
   padding-left: 4px;
   color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
 }
-.g-tick {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: var(--rule);
+.g-head span.g-day {
+  color: var(--text);
+  font-weight: 700;
+  font-size: 12px;
+}
+/* The week is wide enough for 3-hour marks; it scrolls sideways with the tails pinned. */
+.gantt:not(.day) {
+  min-width: 3000px;
+}
+.g-label {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: #fff;
+}
+.g-head .g-label {
+  z-index: 4;
+}
+.rot-controls {
+  margin-bottom: 8px;
+}
+table.fleet-needed tr.click-row.on td {
+  background: var(--bg-alt);
+  font-weight: 600;
 }
 .g-bar {
   position: absolute;
@@ -1500,12 +1520,9 @@ h2.with-tools .seg button {
   background: #fff;
   border-bottom: 1px solid var(--rule);
 }
-.g-type {
-  font-weight: 600;
-  margin: 10px 0 4px;
-  height: 20px;
-  line-height: 20px;
-  white-space: nowrap;
+.gantt-scroll .tail-legs {
+  position: sticky;
+  left: 210px;
 }
 .tail-legs-wrap {
   display: flow-root; /* its table's margins count in its measured height */
@@ -1901,9 +1918,6 @@ h2.with-tools .seg button {
     padding-left: 14px;
     font-size: 11px;
   }
-  .g-type {
-    padding-left: 14px;
-  }
   .g-hours {
     display: none;
   }
@@ -1919,24 +1933,10 @@ h2.with-tools .seg button {
     min-width: 780px;
   }
   .gantt:not(.day) {
-    min-width: 1400px;
-  }
-  .g-label,
-  .g-type {
-    position: sticky;
-    left: 0;
-    z-index: 2;
-    background: #fff;
-  }
-  .g-head .g-label {
-    z-index: 4;
+    min-width: 2400px;
   }
   .g-bar span {
     left: 154px;
-  }
-  .g-type {
-    width: max-content;
-    padding-right: 10px;
   }
   .gantt-scroll .tail-legs {
     position: sticky;

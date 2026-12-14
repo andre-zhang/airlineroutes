@@ -31,6 +31,7 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
   const [busy, setBusy] = useState(false);
   const [scale, setScale] = useState<number>(() => (isMobile() ? 0 : -1)); // -1 week, 0-6 a single day (phones start on a day)
   const [open, setOpen] = useState<string | null>(null);
+  const [typeFilter, setTypeFilter] = useState(''); // a fleet key, or '' for every type
   const [windowText, setWindowText] = useState(() => String(retimeWindow(airline)));
   const stale = !!snap && (snap.signature !== rotationSignature(airline) || snap.month !== month);
   const home = homeZone(airline, db);
@@ -85,6 +86,8 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
   }, [snap]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const total = snap?.aircraft.length || 0;
+  const filter = view?.types.has(typeFilter) ? typeFilter : '';
+  const shown = useMemo(() => (snap && filter ? snap.aircraft.filter((a) => (a.cabin === 'premium' ? `${a.type}|premium` : a.type) === filter) : snap?.aircraft || []), [snap, filter]);
   const spares = (n: number) => Math.ceil(n * 0.1);
   const allBlock = snap?.aircraft.reduce((n, a) => n + a.blockMinutes, 0) || 0;
   type TypeRow = [string, { n: number; block: number; flights: number; routes: number }];
@@ -166,7 +169,12 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
             </thead>
             <tbody>
               {tSort.sorted.map(([type, t]) => (
-                <tr key={type}>
+                <tr
+                  key={type}
+                  className={`click-row${filter === type ? ' on' : ''}`}
+                  title="Show only these in the rotations below"
+                  onClick={() => setTypeFilter(filter === type ? '' : type)}
+                >
                   <td>{fleetLabel(type)}</td>
                   <td className="num">{t.n}</td>
                   <td className="num">{t.n + spares(t.n)}</td>
@@ -187,9 +195,17 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
           </table></div>
           {snap.unassigned > 0 && <p className="warn-text">{snap.unassigned} flights/wk have no aircraft.</p>}
 
-          <h2 className="with-tools">
-            <span>Rotations · {home.label} time</span>
-            <span className="seg dark" role="group" aria-label="Scale">
+          <h2>Rotations · {home.label} time</h2>
+          <div className="board-controls rot-controls">
+            <select aria-label="Aircraft type" value={filter} onChange={(e) => setTypeFilter(e.target.value)}>
+              <option value="">All types ({total})</option>
+              {typeRows.map(([k, t]) => (
+                <option key={k} value={k}>
+                  {fleetLabel(k)} ({t.n})
+                </option>
+              ))}
+            </select>
+            <span className="seg" role="group" aria-label="Scale">
               <button type="button" className={scale === -1 ? 'on' : ''} aria-pressed={scale === -1} onClick={() => setScale(-1)}>
                 Week
               </button>
@@ -199,11 +215,11 @@ export function RotationsTab({ airline, db, update }: { airline: Airline; db: Ai
                 </button>
               ))}
             </span>
-          </h2>
+          </div>
           <Gantt
             airline={airline}
             db={db}
-            aircraft={snap.aircraft}
+            aircraft={shown}
             insts={view.insts}
             off={view.off}
             monday={view.monday}
@@ -242,7 +258,21 @@ function Gantt({
   const [rs, re] = scale < 0 ? [0, WEEK] : [scale * 1440, (scale + 1) * 1440];
   const span = re - rs;
   const pct = (m: number) => `${((m - rs) / span) * 100}%`;
-  const ticks = scale < 0 ? DAYS.map((d, i) => ({ at: i * 1440, label: d })) : Array.from({ length: 8 }, (_, i) => ({ at: rs + i * 180, label: hhmm(i * 180) }));
+  // Every 3 hours; the week view names each day at midnight.
+  const ticks = Array.from({ length: span / 180 }, (_, i) => {
+    const at = rs + i * 180;
+    const h = (at % 1440) / 60;
+    const label = scale < 0 ? (h === 0 ? DAYS[at / 1440] : h === 12 ? '12pm' : h < 12 ? `${h}am` : `${h - 12}pm`) : hhmm(i * 180);
+    return { at, label, day: scale < 0 && h === 0 };
+  });
+  // Grid lines drawn as the track's background rather than an element per line.
+  const grid = {
+    backgroundImage:
+      scale < 0
+        ? 'linear-gradient(to right, var(--muted) 1px, transparent 1px), linear-gradient(to right, var(--rule) 1px, transparent 1px)'
+        : 'linear-gradient(to right, var(--rule) 1px, transparent 1px)',
+    backgroundSize: scale < 0 ? `${100 / 7}% 100%, ${100 / ticks.length}% 100%` : `${100 / ticks.length}% 100%`,
+  };
 
   // Big fleets have thousands of rows: only draw the ones near the visible part
   // of the chart, with spacers standing in for the rest.
@@ -279,10 +309,8 @@ function Gantt({
     // Offsets of each aircraft's block (type heading, row, open flight list) below the time axis.
     const tops: number[] = [];
     let y = 0;
-    aircraft.forEach((ac, idx) => {
-      const prev = aircraft[idx - 1];
+    aircraft.forEach((ac) => {
       tops.push(y);
-      if (prev?.type !== ac.type || prev?.cabin !== ac.cabin) y += TYPE_H;
       y += ROW_H;
       if (open === ac.tail) y += legsH;
     });
@@ -305,33 +333,28 @@ function Gantt({
         <div className="g-label" />
         <div className="g-track">
           {ticks.map((t) => (
-            <span key={t.at} style={{ left: pct(t.at) }}>
+            <span key={t.at} className={t.day ? 'g-day' : undefined} style={{ left: pct(t.at) }}>
               {t.label}
             </span>
           ))}
         </div>
       </div>
       {before > 0 && <div style={{ height: before }} aria-hidden />}
-      {aircraft.slice(first, last).map((ac, k) => {
-        const idx = first + k;
-        const prev = aircraft[idx - 1];
+      {aircraft.slice(first, last).map((ac) => {
         const legs = ac.legs.map((id) => insts.get(id)).filter((x): x is Inst => !!x);
         const prevOf = (x: RotationAircraft) => (x.prev ? insts.get(x.prev) : undefined);
         return (
           <Fragment key={ac.tail}>
-            {(prev?.type !== ac.type || prev?.cabin !== ac.cabin) && (
-              <div className="g-type">{aircraftLabel(ac.type) + (ac.cabin === 'premium' ? ' · Premium heavy' : '')}</div>
-            )}
             <div className={`g-row${open === ac.tail ? ' open' : ''}`}>
               <button type="button" className="g-label" onClick={() => onToggle(ac.tail)} aria-expanded={open === ac.tail}>
                 <span className="mono">{ac.tail}</span>
-                <span className="g-actype">{aircraftLabel(ac.type)}</span>
+                <span className="g-actype" title={aircraftLabel(ac.type) + (ac.cabin === 'premium' ? ' · Premium heavy' : '')}>
+                  {aircraftLabel(ac.type)}
+                  {ac.cabin === 'premium' ? ' · Premium' : ''}
+                </span>
                 <span className="muted g-hours">{(ac.blockMinutes / 7 / 60).toFixed(1)}h</span>
               </button>
-              <div className="g-track">
-                {ticks.map((t) => (
-                  <i key={t.at} className="g-tick" style={{ left: pct(t.at) }} />
-                ))}
+              <div className="g-track" style={grid}>
                 {[...(prevOf(ac) ? [{ inst: prevOf(ac)!, wrap: true }] : []), ...legs.map((inst) => ({ inst, wrap: false }))].map(({ inst, wrap }) => {
                   const start = mod(inst.dep + off, WEEK);
                   const title = `${code}${inst.leg.num} ${inst.leg.from}→${inst.leg.to} ${DAYS[Math.floor(start / 1440)]} ${hhmm(start)}–${hhmm(start + inst.leg.block)}`;
@@ -372,8 +395,7 @@ function Gantt({
   );
 }
 
-// Heights in px, kept in step with .g-type, .g-row and .g-head in styles.css.
-const TYPE_H = 34;
+// Heights in px, kept in step with .g-row and .g-head in styles.css.
 const ROW_H = 22;
 const HEAD_H = 22;
 

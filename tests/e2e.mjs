@@ -619,7 +619,27 @@ await check('cabins: layouts, premium-heavy route, own fleet in rotations', asyn
   await page.getByText(/Out of date/).waitFor();
   await page.getByRole('button', { name: 'Update' }).click();
   await page.locator('.fleet-needed td', { hasText: '787-9 · Premium heavy' }).waitFor();
-  await page.locator('.g-type', { hasText: 'Premium heavy' }).first().waitFor();
+  // Filter the chart to one type, from the menu or the fleet table.
+  const all = await page.locator('.g-row:not(.g-head)').count();
+  await page.getByLabel('Aircraft type').selectOption({ label: await page.getByLabel('Aircraft type').locator('option', { hasText: 'Premium heavy' }).first().innerText() });
+  const prem = await page.locator('.g-row:not(.g-head)').count();
+  assert.ok(prem > 0 && prem < all, `${prem} of ${all}`);
+  assert.ok((await page.locator('.g-actype').allInnerTexts()).every((t) => /787-9 · Premium/.test(t)));
+  assert.equal(await page.locator('.g-type').count(), 0); // no type headings any more
+  await page.getByLabel('Aircraft type').selectOption('');
+  assert.equal(await page.locator('.g-row:not(.g-head)').count(), all);
+  await page.locator('.fleet-needed tbody tr', { hasText: '787-9 · Premium heavy' }).click();
+  assert.equal(await page.locator('.g-row:not(.g-head)').count(), prem);
+  await page.locator('.fleet-needed tbody tr', { hasText: '787-9 · Premium heavy' }).click();
+  assert.equal(await page.locator('.g-row:not(.g-head)').count(), all);
+  await page.getByLabel('Aircraft type').selectOption({ index: 1 });
+  assert.ok((await page.locator('.g-row:not(.g-head)').count()) < all);
+  await page.getByLabel('Aircraft type').selectOption('');
+  // The week axis marks every 3 hours.
+  await page.getByRole('button', { name: 'Week', exact: true }).click();
+  const axis = await page.locator('.g-head .g-track span').allInnerTexts();
+  assert.deepEqual(axis.slice(0, 9), ['Mon', '3am', '6am', '9am', '12pm', '3pm', '6pm', '9pm', 'Tue']);
+  assert.equal(axis.length, 56);
   await shot('rotations-premium');
   await page.locator('.g-bar[aria-label*="LAX"]').first().click();
   await page.locator('.cabin-bar').waitFor();
