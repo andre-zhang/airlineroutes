@@ -1090,17 +1090,209 @@ tr.tt-group button {
 
 /* Flight page */
 .flight-head {
-  display: flex;
-  align-items: center;
-  gap: 16px;
   background: var(--text);
   color: #fff;
-  padding: 14px 18px;
-  font-size: 16px;
+  padding: 14px 22px 20px;
+}
+.fh-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
 }
 .flight-no {
+  font-size: 20px;
+  font-weight: 700;
+}
+.fh-sub {
+  color: #a9a9a9;
+  font-size: 13px;
+}
+.fh-route {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 18px;
+  margin-top: 14px;
+  max-width: 760px;
+}
+.fh-ap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.fh-ap.fh-to {
+  text-align: right;
+}
+.fh-code {
+  font-size: 46px;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.fh-city {
+  color: #c9c9c9;
+  font-size: 13px;
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}
+.fh-path {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 12px;
+  color: #c9c9c9;
+  min-width: 0;
+}
+.fh-block {
+  color: #fff;
+  font-weight: 600;
+  font-size: 13px;
+}
+.fh-line {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 6px;
+  margin: 4px 0;
+}
+.fh-line i {
+  flex: 1;
+  border-top: 2px dotted #777;
+}
+.fh-line b {
+  font-weight: 400;
+  font-size: 16px;
+  color: #fff;
+}
+.flight-info .fp-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.fp-times {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--rule);
+}
+.fp-times .fp-to {
+  text-align: right;
+}
+.fp-time {
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 8px;
+}
+.fp-time sup {
+  font-size: 15px;
+  font-weight: 600;
+  margin-left: 2px;
+}
+.gate-chip {
+  display: inline-block;
+  padding: 2px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  background: #f2c94c;
+  color: #111;
+}
+.fp-section {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.fp-section:last-of-type {
+  border-bottom: none;
+}
+.fp-ac {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.fp-ac-model {
   font-size: 22px;
   font-weight: 700;
+}
+.cabin-bar {
+  display: flex;
+  gap: 2px;
+  margin: 10px 0 6px;
+  height: 22px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.cabin-bar span {
+  flex-basis: 0;
+  min-width: 46px;
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.cabin-bar .cb-j {
+  background: var(--text);
+  color: #fff;
+}
+.cabin-bar .cb-w {
+  background: #6b6b6b;
+  color: #fff;
+}
+.cabin-bar .cb-y {
+  background: var(--land);
+  color: var(--text);
+}
+.fp-section .day-pills {
+  margin-bottom: 4px;
+}
+a.fp-pair {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-rows: auto auto;
+  column-gap: 12px;
+  align-items: center;
+  margin: 16px 0 0;
+  padding: 10px 14px;
+  border: 1px solid var(--rule-strong);
+  color: inherit;
+  text-decoration: none;
+}
+a.fp-pair:hover {
+  background: var(--bg-alt);
+}
+a.fp-pair .fp-label {
+  grid-column: 1 / -1;
+  margin-bottom: 2px;
+}
+a.fp-pair .fp-go {
+  grid-row: 2;
+  grid-column: 3;
+  font-size: 22px;
+  line-height: 1;
+}
+a.button {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--text);
+  color: inherit;
+  text-decoration: none;
+}
+a.button:hover {
+  background: var(--bg-alt);
+}
+.fp-edit {
+  margin-top: 4px;
 }
 .flight-body {
   display: grid;
@@ -1109,30 +1301,6 @@ tr.tt-group button {
 .flight-info {
   padding: 18px;
   border-right: 1px solid var(--rule-strong);
-}
-.legs {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  gap: 12px;
-  align-items: end;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--rule);
-}
-.legs .mid {
-  text-align: center;
-  font-size: 12px;
-  padding-bottom: 2px;
-}
-.legs > div:last-child {
-  text-align: right;
-}
-.legs .lbl {
-  font-size: 12px;
-  color: var(--muted);
-}
-.legs .big {
-  font-size: 30px;
-  font-weight: 600;
 }
 .day-pills {
   display: flex;
@@ -1206,7 +1374,7 @@ tr.tt-group button {
 }
 .g-row {
   display: grid;
-  grid-template-columns: 150px 1fr;
+  grid-template-columns: 210px 1fr;
   height: 22px;
   align-items: center;
 }
@@ -1243,7 +1411,7 @@ h2.with-tools .seg button {
   padding-left: 4px;
 }
 .tail-legs {
-  margin: 8px 0 16px 150px;
+  margin: 8px 0 16px 210px;
   max-width: 640px;
   font-size: 13px;
 }
@@ -1296,7 +1464,23 @@ h2.with-tools .seg button {
 .g-bar span {
   position: sticky;
   display: inline-block;
-  left: 154px;
+  left: 214px;
+}
+.g-label .mono {
+  flex: none;
+  width: 62px;
+}
+.g-actype {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  padding: 0 6px;
+}
+.g-row.open .g-actype {
+  color: var(--text);
 }
 /* The chart scrolls inside its own box so the time axis can stay on top. */
 .gantt-scroll {
@@ -1659,10 +1843,24 @@ h2.with-tools .seg button {
 
   /* Flight page */
   .flight-head {
+    padding: 12px 14px 16px;
+  }
+  .fh-top {
     flex-wrap: wrap;
     gap: 6px 12px;
-    padding: 12px 14px;
-    font-size: 14px;
+  }
+  .fh-route {
+    gap: 10px;
+  }
+  .fh-code {
+    font-size: 34px;
+  }
+  .fh-city {
+    max-width: 120px;
+    font-size: 12px;
+  }
+  .fp-time {
+    font-size: 34px;
   }
   .flight-body {
     display: block;
@@ -1670,9 +1868,6 @@ h2.with-tools .seg button {
   .flight-info {
     border-right: none;
     padding: 14px;
-  }
-  .legs .big {
-    font-size: 26px;
   }
   .map-flight {
     height: 46vh;
@@ -1689,7 +1884,7 @@ h2.with-tools .seg button {
     margin: 0 -14px;
   }
   .g-row {
-    grid-template-columns: 104px 1fr;
+    grid-template-columns: 150px 1fr;
   }
   .g-label {
     padding-left: 14px;
@@ -1697,6 +1892,12 @@ h2.with-tools .seg button {
   }
   .g-type {
     padding-left: 14px;
+  }
+  .g-hours {
+    display: none;
+  }
+  .g-label .mono {
+    width: 54px;
   }
   /* Aircraft is in the card header already. */
   .m-routes table.tt .acft {
@@ -1720,7 +1921,7 @@ h2.with-tools .seg button {
     z-index: 4;
   }
   .g-bar span {
-    left: 108px;
+    left: 154px;
   }
   .g-type {
     width: max-content;

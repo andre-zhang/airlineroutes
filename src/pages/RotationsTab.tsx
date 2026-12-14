@@ -270,7 +270,8 @@ function Gantt({
             <div className={`g-row${open === ac.tail ? ' open' : ''}`}>
               <button type="button" className="g-label" onClick={() => onToggle(ac.tail)} aria-expanded={open === ac.tail}>
                 <span className="mono">{ac.tail}</span>
-                <span className="muted">{(ac.blockMinutes / 7 / 60).toFixed(1)}h</span>
+                <span className="g-actype">{aircraftLabel(ac.type)}</span>
+                <span className="muted g-hours">{(ac.blockMinutes / 7 / 60).toFixed(1)}h</span>
               </button>
               <div className="g-track">
                 {ticks.map((t) => (

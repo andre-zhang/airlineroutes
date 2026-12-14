@@ -586,7 +586,14 @@ await check('cabins: layouts, premium-heavy route, own fleet in rotations', asyn
   await page.locator('.g-type', { hasText: 'Premium heavy' }).first().waitFor();
   await shot('rotations-premium');
   await page.locator('.g-bar[aria-label*="LAX"]').first().click();
-  await page.getByText(/250 seats \(J48 W42 Y160\) · Premium heavy/).waitFor();
+  await page.locator('.cabin-bar').waitFor();
+  assert.deepEqual(await page.locator('.cabin-bar span').allInnerTexts(), ['J 48', 'W 42', 'Y 160']);
+  assert.match(await page.locator('.fp-section', { hasText: 'Aircraft' }).innerText(), /250 seats/);
+  await page.locator('.fp-ac .tag.premium', { hasText: 'Premium heavy' }).waitFor();
+  // Rotations name each aircraft's type next to its registration.
+  await page.goBack();
+  await page.locator('.g-label .g-actype').first().waitFor();
+  assert.match(await page.locator('button.g-label').first().innerText(), /[A-Z]-[A-Z]{4}\s+\S*\d/);
   await page.getByRole('link', { name: 'Routes' }).click();
 });
 

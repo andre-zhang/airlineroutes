@@ -18,7 +18,7 @@ import { aircraftById } from './aircraft';
 import type { Airport, AirportDb } from './airports';
 import { bearing, distanceKm, DEFAULT_CRUISE_KMH } from './geo';
 import { aircraftMix, pairKey } from './schedule';
-import { mod, offsetOnDate, weekday, type YMD } from './time';
+import { mod, offsetOnDate, tzOffset, weekday, type YMD } from './time';
 import type { Airline, Retime, Route, RunTime, Season, Service } from './types';
 
 // Reference date for choosing times (offsets matter only for the arrival hour).
@@ -160,6 +160,30 @@ interface Ctx {
   brgRet: number;
   offA: number;
   offB: number;
+  /**
+   * Times are kept in local time all year, so when the two ends change their
+   * clocks differently an arrival lands later in some weeks than in July (e.g.
+   * Toronto–Whitehorse in winter: an hour later). Turnarounds allow for the
+   * latest it lands.
+   */
+  skew: number;
+}
+
+const skewCache = new Map<string, number>();
+/** How much later than on the planning date (July) an A→B arrival can land, local at B, over the year. */
+function clockSkew(tzA: string, tzB: string): number {
+  const key = `${tzA}|${tzB}`;
+  let s = skewCache.get(key);
+  if (s === undefined) {
+    const base = offsetOnDate(tzB, PLAN.y, PLAN.m, PLAN.d) - offsetOnDate(tzA, PLAN.y, PLAN.m, PLAN.d);
+    s = 0;
+    for (let w = 0; w < 53; w++) {
+      const t = Date.UTC(PLAN.y, 0, 1 + w * 7, 12);
+      s = Math.max(s, tzOffset(tzB, t) - tzOffset(tzA, t) - base);
+    }
+    skewCache.set(key, s);
+  }
+  return s;
 }
 
 function routeCtx(route: Route, db: AirportDb): Ctx | null {
@@ -174,6 +198,7 @@ function routeCtx(route: Route, db: AirportDb): Ctx | null {
     brgRet: bearing(b.lat, b.lon, a.lat, a.lon),
     offA: offsetOnDate(a.tz, PLAN.y, PLAN.m, PLAN.d),
     offB: offsetOnDate(b.tz, PLAN.y, PLAN.m, PLAN.d),
+    skew: clockSkew(a.tz, b.tz),
   };
 }
 
@@ -220,7 +245,7 @@ function pickSlots(ctx: Ctx, n: number, block: number, seed: string, taken: numb
 /** Return departure: soon after the turnaround if that's a sensible hour, else first thing next morning. */
 function pickReturn(ctx: Ctx, arrAbs: number, turn: number, retBlock: number, seed: string, nightStop = false): number {
   const r = rng(hash(`ret|${seed}`));
-  const earliest = Math.ceil((arrAbs + turn) / 5) * 5;
+  const earliest = Math.ceil((arrAbs + ctx.skew + turn) / 5) * 5;
   const score = (t: number) => {
     const rArr = t - ctx.offB + ctx.offA + retBlock;
     return curve(DEP, mod(t, 1440) / 60) * curve(ARR, mod(rArr, 1440) / 60) * bankBonus(ctx.a.iata, rArr);
@@ -373,8 +398,8 @@ function planRouteUncached(route: Route, db: AirportDb, adjust?: Retime[string])
       if (ov.ret !== undefined) {
         // A manual return still needs the turnaround: too soon means the next day.
         ret = ov.ret;
-        while (ret < arrAbs + turn) ret += 1440;
-        while (ret - 1440 >= arrAbs + turn) ret -= 1440;
+        while (ret < arrAbs + ctx.skew + turn) ret += 1440;
+        while (ret - 1440 >= arrAbs + ctx.skew + turn) ret -= 1440;
       } else {
         ret = pickReturn(ctx, arrAbs, turn, retBlock, `${seed}|${i}|${dep}`, adj?.night ?? slot === nightStop);
         for (let k = 0; k < 228 && rets.some((x) => x.days.some((d) => days.includes(d)) && circ(mod(x.ret, 1440), mod(ret, 1440)) < retGap); k++) {
@@ -384,7 +409,7 @@ function planRouteUncached(route: Route, db: AirportDb, adjust?: Retime[string])
         if (adj?.ret) {
           const r2 = ret + adj.ret;
           const day = Math.floor(r2 / 1440) * 1440;
-          if (r2 >= arrAbs + turn && sane(r2 - day, retBlock, ctx.offB, ctx.offA)) ret = r2;
+          if (r2 >= arrAbs + ctx.skew + turn && sane(r2 - day, retBlock, ctx.offB, ctx.offA)) ret = r2;
         }
       }
       rets.push({ days, ret });

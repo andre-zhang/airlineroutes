@@ -11,9 +11,12 @@ import type { Airline } from '../lib/types';
 import { linkHandler } from '../router';
 import { useSort } from '../lib/useSort';
 import type { YMD } from '../lib/time';
-import { cabinOn, cabinText, cabinTotal } from '../lib/cabins';
+import { cabinOn, cabinTotal } from '../lib/cabins';
 import { RouteMap } from '../components/RouteMap';
+import { daysLabel } from '../components/RouteTimetable';
 import { Clock, TimeToggle, useTimeMode } from '../components/Time';
+
+const CLASS = { j: 'J', w: 'W', y: 'Y' } as const;
 
 export function FlightPage({ airline, db, num }: { airline: Airline; db: AirportDb; num: number }) {
   const [mode] = useTimeMode();
@@ -45,10 +48,12 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
   const ac = aircraftById(leg.aircraft);
   const pairHref = `/${airline.slug}/flight/${leg.pairNum}`;
   const layout = ac ? cabinOn(airline, ac.id, leg.route) : undefined;
-  const seatsLine = layout?.cabin
-    ? `${cabinTotal(layout.cabin)} seats (${cabinText(layout.cabin)})${layout.kind === 'premium' ? ' · Premium heavy' : ''}`
-    : `${ac?.seats} seats`;
   const editHref = `/${airline.slug}?route=${leg.route.id}`;
+  const km = formatDistance(distanceKm(a.lat, a.lon, b.lat, b.lon), airline.units);
+  const pair = legByNum(airline, db, leg.pairNum);
+  const pairFrom = pair ? db.byCode.get(pair.from)! : a;
+  const pairTo = pair ? db.byCode.get(pair.to)! : b;
+  const pairArr = pair ? arrivalLocal(pair, db, today) : 0;
 
   const upcoming = [];
   for (let i = 0; i < 60 && upcoming.length < 7; i++) {
@@ -58,93 +63,122 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
 
   // Gates change day to day: show the next day it flies.
   const gateDay = upcoming[0] || today;
+  const nextTail = fresh && upcoming[0] ? tailFor(fresh, leg.num, weekday(gateDay.y, gateDay.m, gateDay.d)) : undefined;
 
   return (
     <div className="flight-page">
       <div className="flight-head">
-        <span className="flight-no mono">
-          {code} {leg.num}
-        </span>
-        <span>
-          <AirportLink slug={airline.slug} code={a.iata}>
-            {a.city || a.name} <span className="mono">{a.iata}</span>
-          </AirportLink>{' '}
-          →{' '}
-          <AirportLink slug={airline.slug} code={b.iata}>
-            {b.city || b.name} <span className="mono">{b.iata}</span>
+        <div className="fh-top">
+          <span className="flight-no mono">
+            {code} {leg.num}
+          </span>
+          <span className="fh-sub">{daysLabel(leg.days)}{season ? ` · ${season.name}` : ''}</span>
+          <span className="spacer" />
+          <TimeToggle homeLabel={home.label} dark />
+        </div>
+        <div className="fh-route">
+          <AirportLink slug={airline.slug} code={a.iata} className="fh-ap">
+            <span className="fh-code mono">{a.iata}</span>
+            <span className="fh-city">{a.city || a.name}</span>
           </AirportLink>
-        </span>
-        <span className="spacer" />
-        <TimeToggle homeLabel={home.label} dark />
+          <div className="fh-path" aria-label={`${formatDuration(leg.block)}, ${km}`}>
+            <span className="fh-block">{formatDuration(leg.block)}</span>
+            <span className="fh-line" aria-hidden>
+              <i />
+              <b>✈</b>
+              <i />
+            </span>
+            <span className="fh-km">{km}</span>
+          </div>
+          <AirportLink slug={airline.slug} code={b.iata} className="fh-ap fh-to">
+            <span className="fh-code mono">{b.iata}</span>
+            <span className="fh-city">{b.city || b.name}</span>
+          </AirportLink>
+        </div>
       </div>
       <div className="flight-body">
         <div className="flight-info">
-          <div className="legs">
+          <div className="fp-times">
             <div>
-              <div className="lbl">Departs {a.iata}</div>
-              <div className="big">
+              <div className="fp-label">Departs</div>
+              <div className="fp-time">
                 <Clock min={show(leg.dep, a.tz)} />
               </div>
-              <div className="muted">Gate {depGate(airline, db, leg, gateDay)}</div>
+              <span className="gate-chip">Gate {depGate(airline, db, leg, gateDay)}</span>
             </div>
-            <div className="mid">
-              <div>{formatDuration(leg.block)}</div>
-              <div className="muted">{formatDistance(distanceKm(a.lat, a.lon, b.lat, b.lon), airline.units)}</div>
-            </div>
-            <div>
-              <div className="lbl">Arrives {b.iata}</div>
-              <div className="big">
+            <div className="fp-to">
+              <div className="fp-label">Arrives</div>
+              <div className="fp-time">
                 <Clock min={show(arr, b.tz)} />
               </div>
-              <div className="muted">Gate {arrGate(airline, db, leg, gateDay)}</div>
+              <span className="gate-chip">Gate {arrGate(airline, db, leg, gateDay)}</span>
             </div>
           </div>
 
-          <dl className="facts">
-            <div>
-              <dt>Aircraft</dt>
-              <dd>{ac ? `${ac.manufacturer} ${aircraftLabel(ac.id)} · ${seatsLine}` : 'Unassigned'}</dd>
-            </div>
-            <div>
-              <dt>Days</dt>
-              <dd className="day-pills">
-                {DAYS.map((d, i) => (
-                  <span key={d} className={leg.days.includes(i) ? 'on' : ''}>
-                    {d}
-                  </span>
-                ))}
-              </dd>
-            </div>
-            {season && (
-              <div>
-                <dt>Season</dt>
-                <dd>
-                  {season.name} · {formatMonths(season.months)}
-                </dd>
-              </div>
+          <section className="fp-section">
+            <div className="fp-label">Aircraft</div>
+            {ac ? (
+              <>
+                <div className="fp-ac">
+                  <span className="fp-ac-model">{aircraftLabel(ac.id)}</span>
+                  <span className="muted">{ac.manufacturer}</span>
+                  {layout?.kind === 'premium' && <span className="tag premium">Premium heavy</span>}
+                </div>
+                {layout?.cabin ? (
+                  <div className="cabin-bar" aria-label={`${cabinTotal(layout.cabin)} seats`}>
+                    {(['j', 'w', 'y'] as const)
+                      .filter((k) => layout.cabin![k])
+                      .map((k) => (
+                        <span key={k} className={`cb-${k}`} style={{ flexGrow: layout.cabin![k] }}>
+                          {CLASS[k]} {layout.cabin![k]}
+                        </span>
+                      ))}
+                  </div>
+                ) : null}
+                <div className="muted">{layout?.cabin ? cabinTotal(layout.cabin) : ac.seats} seats{nextTail ? ` · next: ${nextTail}` : ''}</div>
+              </>
+            ) : (
+              <div className="warn-text">Unassigned</div>
             )}
-            <div>
-              <dt>{leg.dir === 'out' ? 'Return' : 'Outbound'}</dt>
-              <dd>
-                <a href={pairHref} onClick={linkHandler(pairHref)} className="mono">
-                  {code} {leg.pairNum}
-                </a>
-              </dd>
+          </section>
+
+          <section className="fp-section">
+            <div className="fp-label">Operates</div>
+            <div className="day-pills">
+              {DAYS.map((d, i) => (
+                <span key={d} className={leg.days.includes(i) ? 'on' : ''}>
+                  {d}
+                </span>
+              ))}
             </div>
-          </dl>
+            {season && <div className="muted">{season.name} · {formatMonths(season.months)}</div>}
+          </section>
 
-          <h4 className="bar">Next flights</h4>
-          <Upcoming days={upcoming} row={(d) => {
-            const arrD = arrivalLocal(leg, db, d);
-            const tail = fresh ? tailFor(fresh, leg.num, weekday(d.y, d.m, d.d)) : undefined;
-            return { dep: show(leg.dep, a.tz, d), arr: show(arrD, b.tz, d), tail: tail || '' };
-          }} />
-
-          <p>
-            <a href={editHref} onClick={linkHandler(editHref)}>
-              Edit schedule
+          {pair && (
+            <a className="fp-pair" href={pairHref} onClick={linkHandler(pairHref)}>
+              <span className="fp-label">{leg.dir === 'out' ? 'Return' : 'Outbound'}</span>
+              <span className="mono strong">
+                {code} {pair.num}
+              </span>
+              <span>
+                {pair.from} <Clock min={show(pair.dep, pairFrom.tz)} /> → {pair.to} <Clock min={show(pairArr, pairTo.tz)} />
+              </span>
+              <span className="fp-go" aria-hidden>›</span>
             </a>
-          </p>
+          )}
+
+          <section className="fp-section">
+            <div className="fp-label">Next flights</div>
+            <Upcoming days={upcoming} row={(d) => {
+              const arrD = arrivalLocal(leg, db, d);
+              const tail = fresh ? tailFor(fresh, leg.num, weekday(d.y, d.m, d.d)) : undefined;
+              return { dep: show(leg.dep, a.tz, d), arr: show(arrD, b.tz, d), tail: tail || '' };
+            }} />
+          </section>
+
+          <a className="button fp-edit" href={editHref} onClick={linkHandler(editHref)}>
+            Edit schedule
+          </a>
         </div>
         <RouteMap
           db={db}

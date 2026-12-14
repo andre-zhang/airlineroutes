@@ -4,7 +4,7 @@ import { buildDb } from './airports';
 import { gapFor, planRoute, timetable, directionalBlock, operatesOn, arrivalLocal, homeZone, minTurn } from './timetable';
 import { boardRows, depGate, gatePlan } from './gates';
 import { buildRotations, rotationWeek, weekInstances, peakMonth, rotationSignature, tailFor } from './rotations';
-import { tzOffset, offsetOnDate, hhmm, parseHhmm } from './time';
+import { tzOffset, offsetOnDate, hhmm, parseHhmm, ymdString } from './time';
 import { resizeService } from './schedule';
 import type { Airline, Route, Service } from './types';
 import { cabinOn, fleetKey, seatsOn } from './cabins';
@@ -468,5 +468,34 @@ describe('copy routes', () => {
     expect(planCopy(al, db, [yul], 'YUL')[0].status).toBe('same');
     const twice = planCopy(al, db, [yul, route('YOW', 'YUL', svc(1, 'day', 'a220-300'))], 'YHZ');
     expect(twice.map((x) => x.status)).toEqual(['ok', 'repeat']);
+  });
+});
+
+describe('turnarounds all year', () => {
+  it('leaves at least the minimum turnaround on every date, whatever the clocks do', () => {
+    const al = airline([
+      route('YYZ', 'YXY', svc(2, 'day', 'a321neo')), // Yukon stays on UTC-7 all year
+      route('YYZ', 'LHR', svc(3, 'day', 'b787-9')), // clocks change on different dates
+      route('YYZ', 'SYD', svc(1, 'day', 'a350-900ulr')), // southern summer time
+      route('YYZ', 'PHX', svc(4, 'day', 'a220-300')), // Arizona: no DST
+      route('YVR', 'HNL', svc(2, 'day', 'a321neo')),
+    ]);
+    const tt = timetable(al, db);
+    let checked = 0;
+    for (const [, runs] of tt.byRoute) {
+      for (const { out, ret, plan } of runs) {
+        for (let doy = 0; doy < 365; doy += 3) {
+          const dt = new Date(Date.UTC(2026, 0, 1 + doy));
+          const ymd = { y: dt.getUTCFullYear(), m: dt.getUTCMonth() + 1, d: dt.getUTCDate() };
+          // Outbound lands (local at the far end, minutes from the outbound's day)…
+          const lands = arrivalLocal(out, db, ymd);
+          // …and the return leaves `plan.ret` local minutes from that same day.
+          expect(plan.ret - lands, `${out.from}-${out.to} ${ymdString(ymd)}`).toBeGreaterThanOrEqual(minTurn(out.aircraft));
+          checked++;
+        }
+        void ret;
+      }
+    }
+    expect(checked).toBeGreaterThan(1000);
   });
 });
