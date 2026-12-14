@@ -712,6 +712,48 @@ await check('airports: rename, links both ways', async () => {
   await page.waitForURL(`${BASE}/northwind-air/airports/HND`);
 });
 
+await check('copy routes to another origin', async () => {
+  await page.goto(`${BASE}/northwind-air`);
+  await page.locator('tr.route-row').first().waitFor();
+  const before = await api('northwind-air');
+  const bos = before.routes.find((r) => r.to === 'BOS');
+  await page.getByRole('button', { name: 'Copy routes' }).click();
+  await page.locator('.copy-routes').getByText('Tick routes in the table.').waitFor();
+  // In copy mode, clicking a row ticks it.
+  for (const t of ['LHR ⇄ SYD', 'MAN ⇄ DUB', 'LHR ⇄ BOS']) await page.locator('tr.route-row', { hasText: t }).locator('td.mono').click();
+  assert.equal(await page.locator('.editor-panel .panel-title', { hasText: 'Copy routes' }).count(), 1);
+  await page.getByLabel('New origin').fill('MAN');
+  await page.locator('.ac-list li').first().waitFor();
+  await page.getByLabel('New origin').press('Enter');
+  const panel = page.locator('.copy-routes');
+  await panel.getByRole('button', { name: 'Create 2 routes' }).waitFor();
+  assert.match(await panel.locator('tr', { hasText: 'MAN ⇄ DUB' }).innerText(), /Already flown/);
+  assert.match(await panel.locator('tr', { hasText: 'MAN ⇄ SYD' }).innerText(), /A320neo .*can't fly/);
+  assert.match(await panel.innerText(), /1 out of range/);
+  // Leave one out, then put it back by ticking again.
+  await panel.getByRole('button', { name: 'Leave out LHR-SYD' }).click();
+  await panel.getByRole('button', { name: 'Create 1 route' }).waitFor();
+  await page.locator('tr.route-row', { hasText: 'LHR ⇄ SYD' }).locator('td.mono').click();
+  await panel.getByRole('button', { name: 'Create 2 routes' }).click();
+  await saved();
+  const after = await api('northwind-air');
+  assert.equal(after.routes.length, before.routes.length + 2);
+  const man = after.routes.find((r) => r.from === 'MAN' && r.to === 'BOS');
+  assert.deepEqual(man.base, { count: bos.base.count, per: bos.base.per, runs: bos.base.runs });
+  assert.ok(after.routes.find((r) => r.from === 'MAN' && r.to === 'SYD'));
+  // The new routes are shown, ticked, with the range warning in the table.
+  await page.getByText('2 selected').waitFor();
+  assert.match(await page.locator('tr.route-row', { hasText: 'MAN ⇄ SYD' }).innerText(), /range/);
+  // From a selection: Copy to another origin… opens the same panel.
+  await page.locator('.batch').getByRole('button', { name: 'Copy to another origin…' }).click();
+  await page.locator('.copy-routes').waitFor();
+  await page.getByRole('button', { name: 'Cancel copying' }).click();
+  await page.keyboard.press('Control+z');
+  await saved();
+  assert.equal((await api('northwind-air')).routes.length, before.routes.length);
+  await page.getByRole('button', { name: 'Clear airport' }).click();
+});
+
 await check('tables: every column sorts', async () => {
   // Every header with a label sorts its table; a second click reverses it; rows unchanged.
   const sweep = async (url, ready) => {

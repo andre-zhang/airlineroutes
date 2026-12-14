@@ -8,6 +8,7 @@ import { RouteMap } from '../components/RouteMap';
 import { EMPTY_FILTERS, FilterFields, filterCount, matchesFilters, type Filters } from '../components/RouteFilters';
 import { CABIN_LABEL } from '../lib/cabins';
 import { sortRows } from '../lib/useSort';
+import { planCopy } from '../lib/copyRoutes';
 import { useRowLimit } from '../components/useRowLimit';
 import { AirportInput, type AirportInputHandle } from '../components/AirportInput';
 import { AircraftSelect, FrequencyInput, ServiceEditor } from '../components/ServiceEditor';
@@ -84,6 +85,11 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
   const panel = usePanelWidth();
   const mobile = useMobile();
   const [adding, setAdding] = useState(false);
+  // Copy routes: tick routes, pick a new origin, create copies.
+  const [copying, setCopying] = useState(false);
+  const [copySheet, setCopySheet] = useState(false); // phones: the preview sheet is open
+  const copyingRef = useRef(false);
+  copyingRef.current = copying;
   useEffect(() => {
     if (location.search) history.replaceState(null, '', location.pathname);
   }, []);
@@ -155,7 +161,8 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
     if (selectedId && ids.has(selectedId)) setSelectedId(null);
   };
 
-  const selectToggle = useCallback((id: string, open: boolean) => select(open ? null : id), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // While copying, tapping a row ticks it instead of opening the editor.
+  const selectToggle = useCallback((id: string, open: boolean) => (copyingRef.current ? toggleCheckRef.current(id) : select(open ? null : id)), []); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleCheck = useCallback(
     (id: string) =>
       setChecked((s) => {
@@ -166,6 +173,19 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
       }),
     [],
   );
+  const toggleCheckRef = useRef(toggleCheck);
+  toggleCheckRef.current = toggleCheck;
+  const startCopy = () => {
+    setSelectedId(null);
+    setAdding(false);
+    setCopySheet(false);
+    setCopying(true);
+  };
+  const endCopy = () => {
+    setCopying(false);
+    setCopySheet(false);
+  };
+  const copySources = useMemo(() => (copying ? airline.routes.filter((r) => checkedIds.has(r.id)) : []), [copying, airline.routes, checkedIds]);
   const mapRoutes = useMemo(() => airline.routes.map((route) => ({ route, services: [route.base] })), [airline.routes]);
 
   const select = (id: string | null) => {
@@ -188,8 +208,31 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
   const allChecked = rows.length > 0 && rows.every(({ r }) => checked.has(r.id));
 
   let panelBody: React.ReactNode;
-  if (checkedIds.size > 0) {
-    panelBody = <BatchPanel airline={airline} ids={checkedIds} update={update} onDelete={() => deleteRoutes(checkedIds)} onClear={() => setChecked(new Set())} />;
+  if (copying) {
+    panelBody = (
+      <CopyPanel
+        airline={airline}
+        db={db}
+        sources={copySources}
+        onUntick={toggleCheck}
+        onOpen={(id) => {
+          endCopy();
+          select(id);
+        }}
+        onCancel={endCopy}
+        onBack={mobile ? () => setCopySheet(false) : undefined}
+        onCreate={(made, origin) => {
+          update((a) => ({ ...a, routes: [...a.routes, ...made] }));
+          endCopy();
+          // Show the new routes, ticked, so they can be adjusted together.
+          setFilter('');
+          setFocus(origin);
+          setChecked(new Set(made.map((r) => r.id)));
+        }}
+      />
+    );
+  } else if (checkedIds.size > 0) {
+    panelBody = <BatchPanel airline={airline} ids={checkedIds} update={update} onDelete={() => deleteRoutes(checkedIds)} onClear={() => setChecked(new Set())} onCopy={startCopy} />;
   } else if (selected) {
     panelBody = (
       <EditRoutePanel
@@ -217,7 +260,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
     );
   }
   // Phones: the editor is a sheet over the page, opened by tapping a route or "+ Route".
-  const sheet = mobile && (checkedIds.size > 0 || !!selected || adding);
+  const sheet = mobile && (copying ? copySheet : checkedIds.size > 0 || !!selected || adding);
 
   return (
     <div className={`routes-page${sheet ? ' sheet-open' : ''}`} style={mobile ? undefined : { gridTemplateColumns: `minmax(0, 1fr) ${panel.width}px` }}>
@@ -259,6 +302,9 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
                 </>
               )}
             </span>
+            <button type="button" className={copying ? 'primary' : ''} aria-pressed={copying} onClick={() => (copying ? endCopy() : startCopy())}>
+              Copy routes
+            </button>
             {focus && (
               <span className="chip">
                 <AirportLink slug={airline.slug} code={focus}>
@@ -329,7 +375,18 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
         </section>
       </div>
 
-      {mobile && !sheet && (
+      {mobile && !sheet && copying && (
+        <div className="copy-bar">
+          <span>{checkedIds.size ? `${checkedIds.size} ticked` : 'Tick routes to copy'}</span>
+          <button type="button" onClick={endCopy}>
+            Cancel
+          </button>
+          <button type="button" className="primary" disabled={!checkedIds.size} onClick={() => setCopySheet(true)}>
+            Next
+          </button>
+        </div>
+      )}
+      {mobile && !sheet && !copying && (
         <button type="button" className="primary fab" onClick={() => setAdding(true)}>
           + Route
         </button>
@@ -719,7 +776,7 @@ function EditRoutePanel({
 
 // ---- Batch ---------------------------------------------------------------
 
-function BatchPanel({ airline, ids, update, onDelete, onClear }: { airline: Airline; ids: Set<string>; update: Update; onDelete: () => void; onClear: () => void }) {
+function BatchPanel({ airline, ids, update, onDelete, onClear, onCopy }: { airline: Airline; ids: Set<string>; update: Update; onDelete: () => void; onClear: () => void; onCopy: () => void }) {
   const [ac, setAc] = useState(airline.fleet[0] || '');
   const [count, setCount] = useState(1);
   const [per, setPer] = useState<Per>('day');
@@ -771,10 +828,123 @@ function BatchPanel({ airline, ids, update, onDelete, onClear }: { airline: Airl
           Set premium heavy
         </button>
       </div>
+      <h4 className="bar">Copy</h4>
+      <div className="field-row">
+        <button type="button" onClick={onCopy}>
+          Copy to another origin…
+        </button>
+      </div>
       <div className="re-footer">
         <button type="button" className="danger" onClick={onDelete}>
           Delete {ids.size} {ids.size === 1 ? 'route' : 'routes'}
         </button>
+      </div>
+    </div>
+  );
+}
+
+// ---- Copy routes -----------------------------------------------------------
+
+function CopyPanel({
+  airline,
+  db,
+  sources,
+  onUntick,
+  onOpen,
+  onCancel,
+  onBack,
+  onCreate,
+}: {
+  airline: Airline;
+  db: AirportDb;
+  sources: Route[];
+  onUntick: (id: string) => void;
+  onOpen: (id: string) => void;
+  onCancel: () => void;
+  onBack?: () => void;
+  onCreate: (routes: Route[], origin: string) => void;
+}) {
+  const [origin, setOrigin] = useState('');
+  const items = useMemo(() => (origin ? planCopy(airline, db, sources, origin) : []), [airline, db, sources, origin]);
+  const ok = items.filter((x) => x.status === 'ok');
+  const far = ok.filter((x) => x.outOfRange.length).length;
+  const why = { same: 'Same airport', exists: 'Already flown', repeat: 'Same destination twice' } as const;
+
+  return (
+    <div className="route-editor copy-routes">
+      <div className="panel-title">
+        <span>Copy routes</span>
+        <button type="button" className="title-btn" onClick={onBack || onCancel} aria-label={onBack ? 'Back to the table' : 'Cancel copying'}>
+          {onBack ? '‹' : '×'}
+        </button>
+      </div>
+      <div className="field-row copy-origin">
+        <AirportInput db={db} value={origin} onChange={setOrigin} placeholder="New origin" aria-label="New origin" />
+      </div>
+      {sources.length === 0 ? (
+        <p className="muted">Tick routes in the table.</p>
+      ) : !origin ? (
+        <p className="muted">
+          {sources.length} {sources.length === 1 ? 'route' : 'routes'} ticked.
+        </p>
+      ) : (
+        <table className="copy-list">
+          <tbody>
+            {items.map((x) => {
+              const mix = aircraftMix(x.route.base);
+              return (
+                <tr key={x.source.id} className={x.status === 'ok' ? (x.outOfRange.length ? 'far' : '') : 'skip'}>
+                  <td className="mono strong">
+                    {x.route.from} ⇄ {x.route.to}
+                    <div className="muted small">from {x.source.from} ⇄ {x.source.to}</div>
+                  </td>
+                  <td>
+                    {formatService(x.route.base)} · {mix.map((m) => aircraftLabel(m.id)).join(', ') || '—'}
+                    {x.route.supplements.length > 0 && <span className="muted"> +{x.route.supplements.length} seasonal</span>}
+                    <div className="small">
+                      {x.status !== 'ok' ? (
+                        <span className="muted">
+                          {why[x.status]}
+                          {x.existingId && (
+                            <>
+                              {' · '}
+                              <button type="button" className="link" onClick={() => onOpen(x.existingId!)}>
+                                Open
+                              </button>
+                            </>
+                          )}
+                        </span>
+                      ) : x.outOfRange.length ? (
+                        <span className="warn-text">
+                          ⚠ {x.outOfRange.map((t) => `${aircraftLabel(t.id)} (range ${formatDistance(t.rangeKm, airline.units)})`).join(', ')} can't fly{' '}
+                          {formatDistance(x.km, airline.units)}
+                        </span>
+                      ) : (
+                        <span className="muted">{formatDistance(x.km, airline.units)}</span>
+                      )}
+                    </div>
+                  </td>
+                  <td className="num">
+                    <button type="button" className="link" aria-label={`Leave out ${x.source.from}-${x.source.to}`} onClick={() => onUntick(x.source.id)}>
+                      ×
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      <div className="re-footer">
+        <button type="button" className="primary" disabled={!ok.length} onClick={() => onCreate(ok.map((x) => x.route), origin)}>
+          Create {ok.length} {ok.length === 1 ? 'route' : 'routes'}
+        </button>
+        {far > 0 && <span className="warn-text">{far} out of range</span>}
+        {onBack && (
+          <button type="button" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
       </div>
     </div>
   );

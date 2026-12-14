@@ -1827,3 +1827,50 @@ th.sortable[aria-sort='descending'] {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+/* Copy routes */
+.copy-routes .copy-origin {
+  margin-bottom: 10px;
+}
+.copy-routes .copy-origin > * {
+  flex: 1;
+}
+table.copy-list {
+  width: 100%;
+  border-collapse: collapse;
+}
+table.copy-list td {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+table.copy-list tr.skip td:not(:last-child) {
+  opacity: 0.5;
+}
+table.copy-list tr.far td:first-child {
+  box-shadow: inset 3px 0 0 var(--warn);
+  padding-left: 8px;
+}
+.small {
+  font-size: 12px;
+}
+.copy-bar {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 14px;
+  background: var(--bg);
+  border: 1px solid var(--rule-strong);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+}
+.copy-bar > span {
+  flex: 1;
+}
+table.copy-list td:first-child {
+  white-space: nowrap;
+}

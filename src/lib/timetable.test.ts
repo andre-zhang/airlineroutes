@@ -433,3 +433,40 @@ describe('cabins', () => {
     expect(snap.aircraft.flatMap((a) => a.legs).length).toBe(buildRotations(base, db, 7).aircraft.flatMap((a) => a.legs).length);
   });
 });
+
+describe('copy routes', () => {
+  it('keeps destination, flights, aircraft and seasons; flags range, duplicates and same airport', async () => {
+    const { planCopy, destinationOf } = await import('./copyRoutes');
+    const lhr: Route = { ...route('YYZ', 'LHR', { ...svc(2, 'day', 'a321neo'), runs: ['a321neo', 'b787-9'], times: [{ dep: 600 }, null] }), cabin: 'premium',
+      supplements: [{ id: 'x', seasonId: 'summer', ...svc(3, 'week', 'b787-9') }] };
+    const yul = route('YYZ', 'YUL', svc(6, 'day', 'a220-300'));
+    const back = route('MIA', 'YYZ', svc(1, 'day', 'a321neo')); // stored hub last
+    const yvrRoute = route('YVR', 'LHR', svc(1, 'day', 'b787-9'));
+    const al = airline([lhr, yul, back, yvrRoute]);
+    expect(destinationOf(back, al.hubs)).toBe('MIA');
+    const items = planCopy(al, db, [lhr, yul, back], 'YVR');
+    const [a, b, c] = items;
+    // LHR from YVR exists already
+    expect(a.status).toBe('exists');
+    expect(a.existingId).toBe(yvrRoute.id);
+    expect(b.status).toBe('ok');
+    expect(b.route).toMatchObject({ from: 'YVR', to: 'YUL', base: { count: 6, per: 'day', runs: Array(6).fill('a220-300') } });
+    expect(b.route.id).not.toBe(yul.id);
+    expect(c.route.to).toBe('MIA');
+    // To a new origin: everything copied, manual times dropped, range flagged
+    const [d] = planCopy(al, db, [lhr], 'YYC');
+    expect(d.status).toBe('ok');
+    expect(d.route.base.runs).toEqual(['a321neo', 'b787-9']);
+    expect(d.route.base.times).toBeUndefined();
+    expect(d.route.cabin).toBe('premium');
+    expect(d.route.supplements).toHaveLength(1);
+    expect(d.route.supplements[0].id).not.toBe('x');
+    expect(d.route.supplements[0].runs).toEqual(['b787-9', 'b787-9', 'b787-9']);
+    expect(d.outOfRange.map((t) => t.id)).toEqual(['a321neo']); // YYC–LHR is ~7,000 km
+    expect(lhr.base.times).toHaveLength(2); // source untouched
+    // same airport and twice in the selection
+    expect(planCopy(al, db, [yul], 'YUL')[0].status).toBe('same');
+    const twice = planCopy(al, db, [yul, route('YOW', 'YUL', svc(1, 'day', 'a220-300'))], 'YHZ');
+    expect(twice.map((x) => x.status)).toEqual(['ok', 'repeat']);
+  });
+});
