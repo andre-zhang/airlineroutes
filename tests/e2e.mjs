@@ -594,6 +594,28 @@ await check('rotations: built only on Update', async () => {
   await page.locator('.g-bar[aria-label^="NW1 "]').first().click();
   await page.waitForURL(`${BASE}/northwind-air/flight/1`);
   assert.match(await page.locator('.upcoming tbody').innerText(), /G-[A-Z]{4}/);
+  // The day's aircraft, and hopping along its flights.
+  const card = page.locator('.fp-tail');
+  const reg = await card.locator('.fp-tail-reg .mono').innerText();
+  assert.match(reg, /^G-[A-Z]{4}$/);
+  assert.equal(await page.locator('.upcoming tbody tr.on td.mono').innerText(), reg);
+  const nextLabel = await card.getByRole('link', { name: /^Next flight/ }).getAttribute('aria-label');
+  await card.getByRole('link', { name: /^Next flight/ }).click();
+  await page.waitForURL((u) => /\/flight\/\d+$/.test(u.pathname) && /date=\d{4}-\d\d-\d\d/.test(u.search));
+  assert.ok(nextLabel.endsWith(page.url().match(/flight\/(\d+)/)[1]), nextLabel);
+  await page.locator('.fp-tail .fp-tail-reg .mono', { hasText: reg }).waitFor();
+  // It leaves from where flight 1 landed (JFK).
+  assert.match(await page.locator('.fh-route .fh-ap').first().innerText(), /JFK/);
+  await page.locator('.fp-tail').getByRole('link', { name: 'Previous flight NW 1' }).click();
+  await page.waitForURL((u) => u.pathname === '/northwind-air/flight/1');
+  await page.locator('.fp-tail .fp-tail-reg .mono', { hasText: reg }).waitFor();
+  // Tapping another day picks that day's aircraft.
+  const second = page.locator('.upcoming tbody tr').nth(1);
+  const secondReg = await second.locator('td.mono').innerText();
+  await second.click();
+  await page.waitForURL((u) => /date=/.test(u.search));
+  await page.locator('.upcoming tbody tr.on').first().waitFor();
+  assert.equal(await page.locator('.fp-tail .fp-tail-reg .mono').innerText(), secondReg);
   await page.getByRole('link', { name: 'Routes' }).click();
 });
 
@@ -644,7 +666,7 @@ await check('cabins: layouts, premium-heavy route, own fleet in rotations', asyn
   await page.locator('.g-bar[aria-label*="LAX"]').first().click();
   await page.locator('.cabin-bar').waitFor();
   assert.deepEqual(await page.locator('.cabin-bar span').allInnerTexts(), ['J 48', 'W 42', 'Y 160']);
-  assert.match(await page.locator('.fp-section', { hasText: 'Aircraft' }).innerText(), /250 seats/);
+  assert.match(await page.locator('.fp-section', { has: page.locator('.fp-label', { hasText: /^Aircraft$/ }) }).innerText(), /250 seats/);
   await page.locator('.fp-ac .tag.premium', { hasText: 'Premium heavy' }).waitFor();
   // Rotations name each aircraft's type next to its registration.
   await page.goBack();

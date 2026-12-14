@@ -3,12 +3,12 @@ import { AirportLink } from '../components/AirportLink';
 import { aircraftById, aircraftLabel } from '../lib/aircraft';
 import { distanceKm, formatDistance, formatDuration } from '../lib/geo';
 import { formatMonths } from '../lib/schedule';
-import { addDays, DAYS, formatYmd, nowIn, weekday, ymdString } from '../lib/time';
+import { addDays, DAYS, formatYmd, mod, nowIn, offsetOnDate, parseYmd, weekday, ymdString } from '../lib/time';
 import { arrGate, depGate } from '../lib/gates';
-import { airlineCode, arrivalLocal, convertMinutes, homeZone, operatesOn, legByNum } from '../lib/timetable';
-import { rotationSignature, tailFor } from '../lib/rotations';
+import { airlineCode, arrivalLocal, convertMinutes, homeZone, operatesOn, legByNum, type Leg } from '../lib/timetable';
+import { rotationSignature, tailFor, tailNeighbours } from '../lib/rotations';
 import type { Airline } from '../lib/types';
-import { linkHandler } from '../router';
+import { linkHandler, navigate } from '../router';
 import { useSort } from '../lib/useSort';
 import type { YMD } from '../lib/time';
 import { cabinOn, cabinTotal } from '../lib/cabins';
@@ -55,15 +55,29 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
   const pairTo = pair ? db.byCode.get(pair.to)! : b;
   const pairArr = pair ? arrivalLocal(pair, db, today) : 0;
 
+  // ?date= picks the day (e.g. following one aircraft from flight to flight); else the next day it flies.
+  const asked = parseYmd(new URLSearchParams(location.search).get('date') || '');
+  const start = asked && operatesOn(leg, asked, airline.seasons) ? asked : today;
   const upcoming = [];
   for (let i = 0; i < 60 && upcoming.length < 7; i++) {
-    const d = addDays(today, i);
+    const d = addDays(start, i);
     if (operatesOn(leg, d, airline.seasons)) upcoming.push(d);
   }
-
-  // Gates change day to day: show the next day it flies.
-  const gateDay = upcoming[0] || today;
-  const nextTail = fresh && upcoming[0] ? tailFor(fresh, leg.num, weekday(gateDay.y, gateDay.m, gateDay.d)) : undefined;
+  const sel = upcoming[0] || today;
+  const gateDay = sel; // gates change day to day
+  const selKey = ymdString(sel);
+  const nb = fresh && upcoming[0] ? tailNeighbours(fresh, leg.num, weekday(sel.y, sel.m, sel.d)) : undefined;
+  const hop = (id: string | undefined, dir: 1 | -1) => {
+    if (!id) return undefined;
+    const [n, wd] = id.split('@').map(Number);
+    const other = legByNum(airline, db, n);
+    if (!other) return undefined;
+    const date = neighbourDate(db, leg, sel, other, wd, dir);
+    return { leg: other, date, href: `/${airline.slug}/flight/${n}?date=${ymdString(date)}` };
+  };
+  const prevHop = hop(nb?.prev, -1);
+  const nextHop = hop(nb?.next, 1);
+  const selectDay = (d: YMD) => navigate(`/${airline.slug}/flight/${leg.num}?date=${ymdString(d)}`, true);
 
   return (
     <div className="flight-page">
@@ -135,10 +149,48 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
                       ))}
                   </div>
                 ) : null}
-                <div className="muted">{layout?.cabin ? cabinTotal(layout.cabin) : ac.seats} seats{nextTail ? ` · next: ${nextTail}` : ''}</div>
+                <div className="muted">{layout?.cabin ? cabinTotal(layout.cabin) : ac.seats} seats</div>
               </>
             ) : (
               <div className="warn-text">Unassigned</div>
+            )}
+          </section>
+
+          <section className="fp-section fp-tail">
+            <div className="fp-label">This aircraft · {formatYmd(sel)}</div>
+            {nb ? (
+              <>
+                <div className="fp-tail-reg">
+                  <span className="mono">{nb.tail}</span>
+                  <span className="muted">{aircraftLabel(nb.type)}</span>
+                </div>
+                <div className="fp-hops">
+                  {prevHop ? (
+                    <a className="fp-hop" href={prevHop.href} onClick={linkHandler(prevHop.href)} aria-label={`Previous flight ${code} ${prevHop.leg.num}`}>
+                      <span className="fp-hop-dir">‹ Before</span>
+                      <span className="mono strong">{code} {prevHop.leg.num}</span>
+                      <span>{prevHop.leg.from} → {prevHop.leg.to}</span>
+                      <span className="muted">
+                        {formatYmd(prevHop.date)} · lands <Clock min={show(arrivalLocal(prevHop.leg, db, prevHop.date), db.byCode.get(prevHop.leg.to)!.tz, prevHop.date)} />
+                      </span>
+                    </a>
+                  ) : <span />}
+                  {nextHop ? (
+                    <a className="fp-hop fp-hop-next" href={nextHop.href} onClick={linkHandler(nextHop.href)} aria-label={`Next flight ${code} ${nextHop.leg.num}`}>
+                      <span className="fp-hop-dir">After ›</span>
+                      <span className="mono strong">{code} {nextHop.leg.num}</span>
+                      <span>{nextHop.leg.from} → {nextHop.leg.to}</span>
+                      <span className="muted">
+                        {formatYmd(nextHop.date)} · leaves <Clock min={show(nextHop.leg.dep, db.byCode.get(nextHop.leg.from)!.tz, nextHop.date)} />
+                      </span>
+                    </a>
+                  ) : <span />}
+                </div>
+              </>
+            ) : (
+              <div className="muted">
+                {airline.rotations ? 'Rotations are out of date' : 'No rotations yet'}: press Update in the Rotations tab to assign aircraft.
+              </div>
             )}
           </section>
 
@@ -168,8 +220,8 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
           )}
 
           <section className="fp-section">
-            <div className="fp-label">Next flights</div>
-            <Upcoming days={upcoming} row={(d) => {
+            <div className="fp-label">Next flights · pick a day</div>
+            <Upcoming days={upcoming} selected={selKey} onSelect={selectDay} row={(d) => {
               const arrD = arrivalLocal(leg, db, d);
               const tail = fresh ? tailFor(fresh, leg.num, weekday(d.y, d.m, d.d)) : undefined;
               return { dep: show(leg.dep, a.tz, d), arr: show(arrD, b.tz, d), tail: tail || '' };
@@ -195,7 +247,20 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
   );
 }
 
-function Upcoming({ days, row }: { days: YMD[]; row: (d: YMD) => { dep: number; arr: number; tail: string } }) {
+/** The date a neighbouring flight of the same aircraft departs: the nearest one with its weekday before (dir −1) or after (dir 1) this flight. */
+function neighbourDate(db: AirportDb, cur: Leg, d: YMD, other: Leg, otherDay: number, dir: 1 | -1): YMD {
+  const utc = (l: Leg, date: YMD, days: number) => days * 1440 + l.dep - offsetOnDate(db.byCode.get(l.from)!.tz, date.y, date.m, date.d);
+  const here = utc(cur, d, 0);
+  const wd = weekday(d.y, d.m, d.d);
+  let delta = dir > 0 ? mod(otherDay - wd, 7) : -mod(wd - otherDay, 7);
+  for (let k = 0; k < 3; k++, delta += 7 * dir) {
+    const d2 = addDays(d, delta);
+    if ((utc(other, d2, delta) - here) * dir > 0) return d2;
+  }
+  return addDays(d, delta);
+}
+
+function Upcoming({ days, row, selected, onSelect }: { days: YMD[]; row: (d: YMD) => { dep: number; arr: number; tail: string }; selected: string; onSelect: (d: YMD) => void }) {
   const rows = days.map((d) => ({ d, ...row(d) }));
   const uSort = useSort(rows, {
     date: (r) => ymdString(r.d),
@@ -215,7 +280,7 @@ function Upcoming({ days, row }: { days: YMD[]; row: (d: YMD) => { dep: number; 
       </thead>
       <tbody>
         {uSort.sorted.map((r) => (
-          <tr key={ymdString(r.d)}>
+          <tr key={ymdString(r.d)} className={`click-row${ymdString(r.d) === selected ? ' on' : ''}`} onClick={() => onSelect(r.d)} aria-selected={ymdString(r.d) === selected}>
             <td>{formatYmd(r.d)}</td>
             <td>
               <Clock min={r.dep} />

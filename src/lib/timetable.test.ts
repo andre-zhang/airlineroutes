@@ -352,6 +352,35 @@ describe('gates', () => {
   });
 });
 
+describe('aircraft hops', () => {
+  it('links each flight to the same jet\'s flights before and after, in a consistent loop', async () => {
+    const { tailNeighbours } = await import('./rotations');
+    const S = (count: number, ac: string) => svc(count, 'day', ac);
+    const al = airline([
+      route('YYZ', 'LHR', S(2, 'b787-9')), route('YYZ', 'MIA', S(3, 'b787-9')), route('YYZ', 'YVR', S(2, 'b787-9')),
+      route('YYZ', 'YUL', S(6, 'a220-300')), route('YYZ', 'YOW', S(5, 'a220-300')), route('YYZ', 'LGA', S(4, 'a220-300')),
+    ]);
+    const snap = buildRotations(al, db, 7);
+    const tt = timetable(al, db);
+    let n = 0;
+    for (const a of snap.aircraft)
+      for (const id of a.legs) {
+        const [num, day] = id.split('@').map(Number);
+        const h = tailNeighbours(snap, num, day)!;
+        expect(h.tail).toBe(a.tail);
+        const nx = h.next!.split('@').map(Number);
+        // The next flight leaves from where this one lands, and its "before" is this flight.
+        expect(tt.byNum.get(nx[0])!.from).toBe(tt.byNum.get(num)!.to);
+        expect(tailNeighbours(snap, nx[0], nx[1])!.prev).toBe(id);
+        const pv = h.prev!.split('@').map(Number);
+        expect(tailNeighbours(snap, pv[0], pv[1])!.next).toBe(id);
+        n++;
+      }
+    expect(n).toBeGreaterThan(100);
+    expect(tailNeighbours(snap, 99999, 0)).toBeUndefined();
+  });
+});
+
 describe('fleet count', () => {
   it('matches the rotations built and pools jets across routes', async () => {
     const { minFleet, weekInstances, rotationWeek } = await import('./rotations');

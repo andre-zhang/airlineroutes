@@ -564,3 +564,30 @@ export function tailFor(snapshot: RotationSnapshot | undefined, num: number, day
   const id = `${num}@${day}`;
   return snapshot.aircraft.find((a) => a.legs.includes(id))?.tail;
 }
+
+const tailIndex = new WeakMap<RotationSnapshot, { at: Map<string, [RotationAircraft, number]>; byPrev: Map<string, RotationAircraft> }>();
+
+/**
+ * The aircraft flying a leg (`${num}@${weekday}`) and the flights it takes
+ * just before and after. Rows loop: a jet's last flight of the week leads to
+ * the row whose week begins on that flight (or its own first, if none does).
+ */
+export function tailNeighbours(snapshot: RotationSnapshot | undefined, num: number, day: number): { tail: string; type: string; prev?: string; next?: string } | undefined {
+  if (!snapshot) return undefined;
+  let ix = tailIndex.get(snapshot);
+  if (!ix) {
+    ix = { at: new Map(), byPrev: new Map() };
+    for (const a of snapshot.aircraft) {
+      a.legs.forEach((id, i) => ix!.at.set(id, [a, i]));
+      if (a.prev) ix.byPrev.set(a.prev, a);
+    }
+    tailIndex.set(snapshot, ix);
+  }
+  const id = `${num}@${day}`;
+  const hit = ix.at.get(id);
+  if (!hit) return undefined;
+  const [a, i] = hit;
+  const next = i + 1 < a.legs.length ? a.legs[i + 1] : (ix.byPrev.get(id)?.legs[0] ?? a.legs[0]);
+  const prev = i > 0 ? a.legs[i - 1] : (a.prev ?? a.legs[a.legs.length - 1]);
+  return { tail: a.tail, type: a.type, prev: prev === id ? undefined : prev, next: next === id ? undefined : next };
+}
