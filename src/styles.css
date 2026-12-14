@@ -342,7 +342,6 @@ th.sortable:hover {
 }
 .map .arc-line {
   fill: none;
-  stroke-opacity: 0.55;
   vector-effect: non-scaling-stroke;
   stroke-linecap: round;
   pointer-events: none;
@@ -359,10 +358,6 @@ th.sortable:hover {
 }
 .map .arc.dim .arc-line {
   stroke-opacity: 0.12;
-}
-.map .arc.focus .arc-line {
-  stroke-opacity: 1;
-  stroke-width: 2.5px;
 }
 .map .ap.dim {
   opacity: 0.3;

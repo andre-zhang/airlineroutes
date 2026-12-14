@@ -367,16 +367,31 @@ const ArcsLayer = memo(function ArcsLayer({
   h: LayerHandlers;
 }) {
   const maxWeekly = Math.max(1, ...arcs.map(({ p }) => p.weekly));
-  const strokeFor = (p: Pair) => 1 + 3 * Math.sqrt(p.weekly / maxWeekly);
+  // Thinner, fainter lines the more routes there are, so busy networks don't turn into a solid mass.
+  const density = Math.min(1, Math.sqrt(80 / Math.max(1, arcs.length)));
+  const thin = Math.max(0.35, density);
+  const strokeFor = (p: Pair) => (0.6 + 3 * Math.sqrt(p.weekly / maxWeekly)) * thin;
+  const opacity = 0.3 + 0.3 * density;
+  // Routes of a focused airport stand out, again less so when it has very many.
+  const nFocus = focusAirport ? arcs.filter(({ p }) => p.a.iata === focusAirport || p.b.iata === focusAirport).length : 0;
+  const focusDensity = Math.min(1, Math.sqrt(60 / Math.max(1, nFocus)));
+  const focusOpacity = 0.5 + 0.45 * focusDensity;
   return (
     <g className="arcs">
       {arcs.map(({ p, d }) => {
         const sel = p.key === selectedPair;
         const touches = focusAirport ? p.a.iata === focusAirport || p.b.iata === focusAirport : false;
         const cls = focusAirport ? (touches ? ' focus' : ' dim') : '';
+        const w = strokeFor(p);
         return (
           <g key={p.key} className={`arc${sel ? ' selected' : ''}${cls}`} data-pair={p.key}>
-            <path d={d} className="arc-line" stroke={color} strokeWidth={sel ? strokeFor(p) + 1.5 : strokeFor(p)} />
+            <path
+              d={d}
+              className="arc-line"
+              stroke={color}
+              strokeOpacity={touches ? focusOpacity : opacity}
+              strokeWidth={sel ? Math.max(2.5, w + 1.5) : touches ? Math.max(0.7 + 0.8 * focusDensity, w * 1.3) : w}
+            />
             <path d={d} className="arc-hit" data-pair={p.key} onMouseMove={h.arcMove} onMouseLeave={h.leave} onClick={h.arcClick} />
           </g>
         );
