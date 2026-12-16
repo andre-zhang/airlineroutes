@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react';
 import { AirportLink } from '../components/AirportLink';
 import type { AirportDb } from '../lib/airports';
 import { aircraftLabel } from '../lib/aircraft';
-import { DAYS, MONTHS_SHORT, nowIn, parseYmd, weekday, ymdString } from '../lib/time';
+import { DAYS, MONTHS_SHORT, nowIn, parseYmd, weekday, ymdString, type YMD } from '../lib/time';
 import { airlineCode, convertMinutes, homeZone } from '../lib/timetable';
 import { boardRows, gatePlan, type Kind } from '../lib/gates';
-import { rotationSignature, tailFor } from '../lib/rotations';
+import { planFor, tailFor } from '../lib/rotations';
 import type { Airline } from '../lib/types';
 import { linkHandler, navigate } from '../router';
 import { Clock, TimeToggle, useTimeMode } from '../components/Time';
@@ -29,7 +29,8 @@ export function Board({ airline, db, code }: { airline: Airline; db: AirportDb; 
 
   const rows = useMemo(() => (code ? boardRows(airline, db, code, date, kind) : []), [airline, db, code, dateStr, kind]); // eslint-disable-line react-hooks/exhaustive-deps
   const gates = useMemo(() => (code ? gatePlan(airline, db, code, date) : new Map<string, string>()), [airline, db, code, dateStr]); // eslint-disable-line react-hooks/exhaustive-deps
-  const fresh = airline.rotations && airline.rotations.signature === rotationSignature(airline) ? airline.rotations : undefined;
+  const fresh = !!planFor(airline, db, date.m);
+  const tailOn = (num: number, d: YMD) => tailFor(planFor(airline, db, d.m), num, weekday(d.y, d.m, d.d));
   type Row = (typeof rows)[number];
   const gateOf = (r: Row) => gates.get(`${kind}|${r.leg.num}|${ymdString(r.depDate)}`) || '';
   const bSort = useSort(rows, {
@@ -37,7 +38,7 @@ export function Board({ airline, db, code }: { airline: Airline; db: AirportDb; 
     flight: (r) => r.leg.num,
     city: (r) => db.byCode.get(r.other)?.city || r.other,
     aircraft: (r) => aircraftLabel(r.leg.aircraft),
-    reg: (r) => (fresh ? tailFor(fresh, r.leg.num, weekday(r.depDate.y, r.depDate.m, r.depDate.d)) : '') || '',
+    reg: (r) => (fresh ? tailOn(r.leg.num, r.depDate) : '') || '',
     gate: gateOf,
     status: (r) => r.time, // status follows the clock
   });
@@ -131,8 +132,8 @@ export function Board({ airline, db, code }: { airline: Airline; db: AirportDb; 
                     {fresh && (
                       <td className="m-hide">
                         {(() => {
-                          const t = tailFor(fresh, leg.num, weekday(depDate.y, depDate.m, depDate.d));
-                          return t ? <TailLink slug={airline.slug} tail={t} /> : '';
+                          const t = tailOn(leg.num, depDate);
+                          return t ? <TailLink slug={airline.slug} tail={t} date={depDate} /> : '';
                         })()}
                       </td>
                     )}

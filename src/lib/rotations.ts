@@ -620,3 +620,42 @@ export function tailNeighbours(snapshot: RotationSnapshot | undefined, num: numb
 export function aircraftByTail(snapshot: RotationSnapshot | undefined, tail: string): RotationAircraft | undefined {
   return snapshot?.aircraft.find((a) => a.tail === tail);
 }
+
+/** Which seasons are on in a month: months with the same set fly the same flights. */
+function seasonsIn(airline: Airline, month: number): string {
+  return airline.seasons
+    .filter((s) => s.months.includes(month))
+    .map((s) => s.id)
+    .sort()
+    .join(',');
+}
+
+const planCache = new WeakMap<Airline, Map<string, RotationSnapshot>>();
+
+/**
+ * The aircraft plan for a month. Update saves the plan for one month; other
+ * months with the same seasons on share it, and months with other seasons on
+ * get their own, worked out from the same times when first asked for.
+ * Undefined if there is no plan yet or the saved one is out of date.
+ */
+export function planFor(airline: Airline, db: AirportDb, month: number): RotationSnapshot | undefined {
+  const snap = airline.rotations;
+  if (!snap || snap.signature !== rotationSignature(airline)) return undefined;
+  const key = seasonsIn(airline, month);
+  if (key === seasonsIn(airline, snap.month)) return snap;
+  let byKey = planCache.get(airline);
+  if (!byKey) planCache.set(airline, (byKey = new Map()));
+  let plan = byKey.get(key);
+  if (!plan) {
+    // The first month with these seasons on, so every month that shares them gets the same plan.
+    let first = month;
+    for (let m = 1; m <= 12; m++) if (seasonsIn(airline, m) === key) { first = m; break; }
+    byKey.set(key, (plan = buildRotations(airline, db, first)));
+  }
+  return plan;
+}
+
+/** True when there is a saved plan but it no longer matches the schedule. */
+export function plansStale(airline: Airline): boolean {
+  return !!airline.rotations && airline.rotations.signature !== rotationSignature(airline);
+}

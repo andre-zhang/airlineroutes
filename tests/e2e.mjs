@@ -636,7 +636,8 @@ await check('rotations: built only on Update', async () => {
   assert.equal(await page.locator('a.fp-reg').innerText(), secondReg);
   // Registrations link to the aircraft.
   await page.locator('.upcoming tbody tr.on a.tail-link').click();
-  await page.waitForURL(`${BASE}/northwind-air/aircraft/${secondReg}`);
+  await page.waitForURL((u) => u.pathname === `/northwind-air/aircraft/${secondReg}` && /date=\d{4}-\d\d-\d\d/.test(u.search));
+  await page.locator('.aircraft-page .tail-legs').waitFor();
   await page.goBack();
   // A route's timetable links each flight's aircraft to the jet flying it next.
   await page.goto(`${BASE}/northwind-air/view`);

@@ -4,7 +4,7 @@ import { buildDb } from './airports';
 import { gapFor, planRoute, timetable, directionalBlock, operatesOn, arrivalLocal, homeZone, minTurn, groundTimes } from './timetable';
 import { boardRows, depGate, gatePlan } from './gates';
 import { buildRotations, rotationWeek, weekInstances, peakMonth, rotationSignature, tailFor } from './rotations';
-import { tzOffset, offsetOnDate, hhmm, parseHhmm, ymdString } from './time';
+import { tzOffset, offsetOnDate, hhmm, parseHhmm, ymdString, weekday } from './time';
 import { resizeService } from './schedule';
 import type { Airline, Route, Service } from './types';
 import { cabinOn, fleetKey, seatsOn } from './cabins';
@@ -218,6 +218,28 @@ describe('turnarounds and the repeating week', () => {
     expect(minTurn('a321neo')).toBe(70);
     expect(groundTimes('a340-600')).toEqual({ board: 45, deplane: 25 });
     expect(minTurn('a340-600')).toBe(70);
+  });
+
+  it('gives seasonal flights an aircraft whichever month the saved plan is for', async () => {
+    const { planFor, tailFor } = await import('./rotations');
+    let al: Airline = {
+      ...airline([
+        { ...route('YYZ', 'CUN', svc(1, 'day', 'a321neo')), supplements: [{ id: 'w', seasonId: 'winter', ...svc(2, 'day', 'a321neo') }] },
+        { ...route('YYZ', 'LHR', svc(1, 'day', 'b787-9')), supplements: [{ id: 's', seasonId: 'summer', ...svc(1, 'day', 'b787-9') }] },
+      ]),
+      seasons: [{ id: 'summer', name: 'Summer', months: [6, 7, 8] }, { id: 'winter', name: 'Winter', months: [12, 1, 2] }],
+    };
+    al = { ...al, rotations: buildRotations(al, db, 7) };
+    expect(planFor(al, db, 8)).toBe(al.rotations);
+    expect(planFor(al, db, 1)).toBe(planFor(al, db, 12));
+    expect(planFor(al, db, 1)).not.toBe(al.rotations);
+    for (const [m, d] of [[1, 14], [4, 15], [7, 15], [12, 16]] as const) {
+      const legs = timetable(al, db).legs.filter((l) => operatesOn(l, { y: 2026, m, d }, al.seasons));
+      expect(legs.length).toBeGreaterThan(0);
+      for (const l of legs) expect(tailFor(planFor(al, db, m), l.num, weekday(2026, m, d))).toBeTruthy();
+    }
+    // Out of date: no plan for any month.
+    expect(planFor({ ...al, routes: al.routes.slice(1) }, db, 1)).toBeUndefined();
   });
 
   it('saved rotations stay up to date when the database returns keys in another order', () => {

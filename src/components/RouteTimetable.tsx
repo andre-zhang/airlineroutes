@@ -3,7 +3,7 @@ import { SortTh, sortRows, type SortState, type SortVal } from '../lib/useSort';
 import type { AirportDb } from '../lib/airports';
 import { aircraftLabel } from '../lib/aircraft';
 import { addDays, DAYS, dayShift, formatYmd, mod, nowIn, todayYmd, weekday } from '../lib/time';
-import { rotationSignature, tailFor } from '../lib/rotations';
+import { planFor, tailFor } from '../lib/rotations';
 import { aircraftHref } from './AircraftBits';
 import { airlineCode, arrivalLocal, convertMinutes, homeZone, operatesOn, routeLegs, type Leg } from '../lib/timetable';
 import { formatMonths } from '../lib/schedule';
@@ -43,14 +43,13 @@ export function RouteTimetable({ airline, db, route, onChange }: { airline: Airl
   const tzOf = (c: string) => db.byCode.get(c)?.tz || 'UTC';
   // Columns sort whole round trips (by the outbound) within each group.
   const [sort, setSort] = useState<SortState>(null);
-  const fresh = airline.rotations && airline.rotations.signature === rotationSignature(airline) ? airline.rotations : undefined;
   const nextTail = (leg: Leg) => {
-    if (!fresh) return undefined;
+    if (!airline.rotations) return undefined;
     const today = nowIn(tzOf(leg.from)).ymd;
     for (let i = 0; i < 60; i++) {
       const d = addDays(today, i);
       if (!operatesOn(leg, d, airline.seasons)) continue;
-      const tail = tailFor(fresh, leg.num, weekday(d.y, d.m, d.d));
+      const tail = tailFor(planFor(airline, db, d.m), leg.num, weekday(d.y, d.m, d.d));
       return tail ? { tail, date: d } : undefined;
     }
     return undefined;
@@ -148,7 +147,7 @@ export function RouteTimetable({ airline, db, route, onChange }: { airline: Airl
               const nx = nextTail(leg);
               const label = aircraftLabel(leg.aircraft) || '—';
               if (!nx) return label;
-              const href = aircraftHref(airline.slug, nx.tail);
+              const href = aircraftHref(airline.slug, nx.tail, nx.date);
               return (
                 <a href={href} onClick={linkHandler(href)} title={`${nx.tail} on ${formatYmd(nx.date)}`}>
                   {label}

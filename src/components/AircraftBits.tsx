@@ -1,13 +1,15 @@
 import type { Cabin } from '../lib/types';
 import { linkHandler } from '../router';
+import { ymdString, type YMD } from '../lib/time';
 
 const CLASS = { j: 'J', w: 'W', y: 'Y' } as const;
 
-export const aircraftHref = (slug: string, tail: string) => `/${slug}/aircraft/${encodeURIComponent(tail)}`;
+/** An aircraft's page; with a date, the plan for that date's season. */
+export const aircraftHref = (slug: string, tail: string, date?: YMD) => `/${slug}/aircraft/${encodeURIComponent(tail)}${date ? `?date=${ymdString(date)}` : ''}`;
 
 /** A registration, linking to its aircraft page. */
-export function TailLink({ slug, tail, className }: { slug: string; tail: string; className?: string }) {
-  const href = aircraftHref(slug, tail);
+export function TailLink({ slug, tail, date, className }: { slug: string; tail: string; date?: YMD; className?: string }) {
+  const href = aircraftHref(slug, tail, date);
   return (
     <a
       className={className ? `${className} tail-link` : 'tail-link'}

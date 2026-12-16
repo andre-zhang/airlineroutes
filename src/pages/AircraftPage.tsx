@@ -2,11 +2,11 @@ import { useMemo } from 'react';
 import type { AirportDb } from '../lib/airports';
 import { aircraftById, aircraftLabel } from '../lib/aircraft';
 import { cabinTotal } from '../lib/cabins';
-import { addDays, DAYS, hhmm, mod, nowIn, offsetOnDate, weekday, ymdString, type YMD } from '../lib/time';
+import { addDays, DAYS, hhmm, mod, nowIn, offsetOnDate, parseYmd, weekday, ymdString, type YMD } from '../lib/time';
 import { airlineCode, arrivalLocal, homeZone, operatesOn } from '../lib/timetable';
-import { aircraftByTail, rotationSignature, rotationWeek, weekInstances } from '../lib/rotations';
+import { aircraftByTail, planFor, plansStale, rotationWeek, weekInstances } from '../lib/rotations';
 import type { Airline } from '../lib/types';
-import { linkHandler } from '../router';
+import { linkHandler, useSearch } from '../router';
 import { useSort } from '../lib/useSort';
 import { Clock, displayMinutes, TimeToggle, useTimeMode } from '../components/Time';
 import { RouteMap } from '../components/RouteMap';
@@ -29,9 +29,13 @@ function nextOn(airline: Airline, db: AirportDb, inst: Inst): YMD {
 export function AircraftPage({ airline, db, tail }: { airline: Airline; db: AirportDb; tail: string }) {
   const [mode] = useTimeMode();
   const home = homeZone(airline, db);
-  const snap = airline.rotations;
+  // ?date= shows the plan for that date's season (registrations are linked with the day they fly).
+  const asked = parseYmd(new URLSearchParams(useSearch()).get('date') || '');
+  const stale = plansStale(airline);
+  const month = asked?.m ?? airline.rotations?.month ?? 1;
+  const snap = (!stale && planFor(airline, db, month)) || airline.rotations;
   const ac = aircraftByTail(snap, tail);
-  const stale = !!snap && snap.signature !== rotationSignature(airline);
+  const seasons = airline.seasons.filter((s) => s.months.includes(snap?.month ?? month));
 
   const data = useMemo(() => {
     if (!snap || !ac) return null;
@@ -86,7 +90,14 @@ export function AircraftPage({ airline, db, tail }: { airline: Airline; db: Airp
           </section>
 
           <section className="fp-section">
-            <div className="fp-label">Week</div>
+            <div className="fp-label">
+              Week{' '}
+              {seasons.map((s) => (
+                <span key={s.id} className="tag mini">
+                  {s.name}
+                </span>
+              ))}
+            </div>
             <div className="ac-week" aria-label="Week at a glance">
               <div className="ac-days">
                 {DAYS.map((d) => (

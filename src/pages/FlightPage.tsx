@@ -6,7 +6,7 @@ import { formatMonths } from '../lib/schedule';
 import { addDays, DAYS, formatYmd, mod, nowIn, offsetOnDate, parseYmd, weekday, ymdString } from '../lib/time';
 import { arrGate, depGate } from '../lib/gates';
 import { airlineCode, arrivalLocal, convertMinutes, homeZone, operatesOn, legByNum, type Leg } from '../lib/timetable';
-import { rotationSignature, tailFor, tailNeighbours } from '../lib/rotations';
+import { planFor, plansStale, tailFor, tailNeighbours } from '../lib/rotations';
 import type { Airline } from '../lib/types';
 import { linkHandler, navigate, useSearch } from '../router';
 import { useSort } from '../lib/useSort';
@@ -43,7 +43,6 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
   const show = (min: number, tz: string, date = today) => (mode === 'home' ? convertMinutes(min, tz, home.tz, date) : min);
   const arr = arrivalLocal(leg, db, today);
   const season = leg.seasonId ? airline.seasons.find((s) => s.id === leg.seasonId) : undefined;
-  const fresh = airline.rotations && airline.rotations.signature === rotationSignature(airline) ? airline.rotations : undefined;
   const ac = aircraftById(leg.aircraft);
   const pairHref = `/${airline.slug}/flight/${leg.pairNum}`;
   const layout = ac ? cabinOn(airline, ac.id, leg.route) : undefined;
@@ -65,7 +64,7 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
   const sel = upcoming[0] || today;
   const gateDay = sel; // gates change day to day
   const selKey = ymdString(sel);
-  const nb = fresh && upcoming[0] ? tailNeighbours(fresh, leg.num, weekday(sel.y, sel.m, sel.d)) : undefined;
+  const nb = upcoming[0] ? tailNeighbours(planFor(airline, db, sel.m), leg.num, weekday(sel.y, sel.m, sel.d)) : undefined;
   const hop = (id: string | undefined, dir: 1 | -1) => {
     if (!id) return undefined;
     const [n, wd] = id.split('@').map(Number);
@@ -132,7 +131,7 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
             {ac ? (
               <>
                 <div className="fp-ac">
-                  {nb && <TailLink slug={airline.slug} tail={nb.tail} className="fp-reg mono" />}
+                  {nb && <TailLink slug={airline.slug} tail={nb.tail} date={sel} className="fp-reg mono" />}
                   <span className={nb ? 'fp-ac-type' : 'fp-ac-model'}>{aircraftLabel(ac.id)}</span>
                   <span className="muted">{ac.manufacturer}</span>
                   {layout?.kind === 'premium' && <span className="tag premium">Premium heavy</span>}
@@ -166,11 +165,11 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
                       </a>
                     ) : <span />}
                   </div>
-                ) : (
+                ) : !airline.rotations || plansStale(airline) ? (
                   <p>
                     <span className="warn-badge">{airline.rotations ? 'Rotations out of date' : 'No rotations yet'}</span>
                   </p>
-                )}
+                ) : null}
               </>
             ) : (
               <div className="warn-text">Unassigned</div>
@@ -210,7 +209,7 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
             <div className="fp-label">Next flights</div>
             <Upcoming slug={airline.slug} days={upcoming} selected={selKey} onSelect={selectDay} row={(d) => {
               const arrD = arrivalLocal(leg, db, d);
-              const tail = fresh ? tailFor(fresh, leg.num, weekday(d.y, d.m, d.d)) : undefined;
+              const tail = tailFor(planFor(airline, db, d.m), leg.num, weekday(d.y, d.m, d.d));
               return { dep: show(leg.dep, a.tz, d), arr: show(arrD, b.tz, d), tail: tail || '' };
             }} />
           </section>
@@ -275,7 +274,7 @@ function Upcoming({ slug, days, row, selected, onSelect }: { slug: string; days:
             <td>
               <Clock min={r.arr} />
             </td>
-            <td className="mono">{r.tail && <TailLink slug={slug} tail={r.tail} />}</td>
+            <td className="mono">{r.tail && <TailLink slug={slug} tail={r.tail} date={r.d} />}</td>
           </tr>
         ))}
       </tbody>
