@@ -479,8 +479,28 @@ export function registrationCountry(airline: Airline, db: AirportDb): string {
 /** Bump when generated times change, so saved rotations show as out of date. */
 const SCHEDULE_VERSION = 9;
 
+/** JSON with object keys sorted, so the same data gives the same text whatever order the database returns keys in. */
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map((x) => (x === undefined ? 'null' : canonical(x))).join(',')}]`;
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o)
+      .filter((k) => o[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(v) ?? 'null';
+}
+
+const sigCache = new WeakMap<Airline, string>();
 export function rotationSignature(airline: Airline): string {
-  return String(hash(JSON.stringify([SCHEDULE_VERSION, retimeWindow(airline), airline.cabins || {}, airline.routes, airline.seasons, airline.hubs, airline.iata, airline.retime || {}])));
+  let s = sigCache.get(airline);
+  if (s === undefined) sigCache.set(airline, (s = signatureOf(airline)));
+  return s;
+}
+function signatureOf(airline: Airline): string {
+  return String(hash(canonical([SCHEDULE_VERSION, retimeWindow(airline), airline.cabins || {}, airline.routes, airline.seasons, airline.hubs, airline.iata, airline.retime || {}])));
 }
 
 export function buildRotations(airline: Airline, db: AirportDb, month: number): RotationSnapshot {

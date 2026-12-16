@@ -220,6 +220,16 @@ describe('turnarounds and the repeating week', () => {
     expect(minTurn('a340-600')).toBe(70);
   });
 
+  it('saved rotations stay up to date when the database returns keys in another order', () => {
+    const al = { ...airline([route('YYZ', 'YUL', svc(3, 'day', 'a220-300'))]), retime: { YYZYUL: { 'base|0': { dep: 15, ret: -10 } } } };
+    const flip = (v: unknown): unknown =>
+      Array.isArray(v) ? v.map(flip) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, flip(x)])) : v;
+    const back = flip(JSON.parse(JSON.stringify(al))) as Airline;
+    expect(JSON.stringify(back)).not.toBe(JSON.stringify(al));
+    expect(rotationSignature(back)).toBe(rotationSignature(al));
+    expect(rotationSignature({ ...al, retime: {} })).not.toBe(rotationSignature(al));
+  });
+
   it('connections made in a summer week still turn round in time in winter', async () => {
     const { weekInstances, rotationWeek, optimiseRetime } = await import('./rotations');
     const S = (count: number, ac: string) => svc(count, 'day', ac);
