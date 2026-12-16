@@ -14,7 +14,6 @@ import type { YMD } from '../lib/time';
 import { cabinOn, cabinTotal } from '../lib/cabins';
 import { CabinBar, TailLink } from '../components/AircraftBits';
 import { RouteMap } from '../components/RouteMap';
-import { daysLabel } from '../components/RouteTimetable';
 import { Clock, TimeToggle, useTimeMode } from '../components/Time';
 
 export function FlightPage({ airline, db, num }: { airline: Airline; db: AirportDb; num: number }) {
@@ -85,9 +84,6 @@ export function FlightPage({ airline, db, num }: { airline: Airline; db: Airport
         <div className="fh-top">
           <span className="flight-no mono">
             {code} {leg.num}
-          </span>
-          <span className="fh-sub">
-            {daysLabel(leg.days)} {season && <span className="fh-season">{season.name}</span>}
           </span>
           <span className="spacer" />
           <TimeToggle homeLabel={home.label} dark />

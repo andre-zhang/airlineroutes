@@ -2167,13 +2167,6 @@ tr.click-row:hover {
   margin-left: 4px;
   color: #999;
 }
-.fh-season {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 0 6px;
-  border: 1px solid #777;
-  font-size: 12px;
-}
 .fp-season-line {
   display: flex;
   gap: 8px;
