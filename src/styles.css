@@ -1088,6 +1088,21 @@ tr.tt-group button {
   margin: 0;
   color: #8a8a8a;
 }
+.board .board-more {
+  display: block;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  border-top: 1px solid #333;
+  background: #1c1c1c;
+  color: #f2c94c;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.board .board-more:hover {
+  background: #262626;
+}
 
 /* Flight page */
 .flight-head {
@@ -2241,4 +2256,45 @@ table.copy-list tr.far td:first-child {
 }
 table.copy-list td:first-child {
   white-space: nowrap;
+}
+.ap-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+  margin: 18px 0 6px;
+}
+.ap-stats > div {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px;
+  background: var(--bg-alt);
+}
+.ap-stats b {
+  font-size: 24px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.ap-stats span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.ap-stats small {
+  margin-top: 2px;
+  font-size: 12px;
+}
+@media (max-width: 760px) {
+  .ap-stats {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .ap-stats > div {
+    padding: 8px;
+  }
+  .ap-stats b {
+    font-size: 18px;
+  }
+  .ap-stats span,
+  .ap-stats small {
+    font-size: 11px;
+  }
 }

@@ -510,6 +510,14 @@ await check('departure board, arrivals and flight page', async () => {
   await page.locator('.airport-page .board').waitFor();
   assert.equal(await page.getByLabel('Airport').inputValue(), 'LHR');
   assert.equal(await page.getByLabel('Display name').count(), 0); // renaming is behind a button
+  // Airport stats: routes, departures a day (and the busiest season), seats, busiest and longest route.
+  const stats = await page.locator('.ap-stats').innerText();
+  assert.match(stats, /^9\s*Routes/);
+  assert.match(stats, /\d+\s*Departures a day\s*12 in Summer/);
+  assert.match(stats, /Seats a day/);
+  assert.match(stats, /Busiest route\s*.+\d+\/day/);
+  assert.match(stats, /Longest route\s*.+km/);
+  assert.equal(await page.locator('.board-more').count(), 0); // short days show every flight
   const rows = page.locator('.board tbody tr');
   await page.getByLabel('Date').fill('2026-01-14');
   assert.equal(await rows.count(), 10); // 9 routes from LHR, BOS twice a day

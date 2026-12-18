@@ -14,6 +14,8 @@ import { TailLink } from '../components/AircraftBits';
 
 
 /** An airport's departures or arrivals for a day (shown on the airport's page). */
+const BOARD_ROWS = 50;
+
 export function Board({ airline, db, code }: { airline: Airline; db: AirportDb; code: string }) {
   const home = homeZone(airline, db);
   const [mode] = useTimeMode();
@@ -43,6 +45,11 @@ export function Board({ airline, db, code }: { airline: Airline; db: AirportDb; 
     status: (r) => r.time, // status follows the clock
   });
 
+  // Long days show 50 flights: from now on today (sorted by time), else from the start.
+  const [allFor, setAllFor] = useState('');
+  const viewKey = `${code}|${dateStr}|${kind}`;
+  const showAll = allFor === viewKey;
+
   if (!ap) return null;
 
   const now = nowIn(ap.tz);
@@ -59,6 +66,16 @@ export function Board({ airline, db, code }: { airline: Airline; db: AirportDb; 
   };
   const show = (t: number) => (mode === 'home' ? convertMinutes(t, ap.tz, home.tz, date) : t);
   const go = (to: string) => navigate(`/${airline.slug}/airports/${to}`);
+  let shown = bSort.sorted;
+  if (!showAll && shown.length > BOARD_ROWS) {
+    const byTime = !bSort.sort || (bSort.sort.key === 'time' && bSort.sort.dir === 1);
+    let start = 0;
+    if (isToday && byTime) {
+      const i = shown.findIndex((r) => r.time >= now.min - 30);
+      start = Math.max(0, Math.min(i < 0 ? shown.length : i, shown.length - BOARD_ROWS));
+    }
+    shown = shown.slice(start, start + BOARD_ROWS);
+  }
 
   return (
     <div className="board-page">
@@ -108,7 +125,7 @@ export function Board({ airline, db, code }: { airline: Airline; db: AirportDb; 
               </tr>
             </thead>
             <tbody>
-              {bSort.sorted.map((r) => {
+              {shown.map((r) => {
                 const { leg, depDate, time, other } = r;
                 const gate = gateOf(r);
                 const o = db.byCode.get(other);
@@ -144,6 +161,11 @@ export function Board({ airline, db, code }: { airline: Airline; db: AirportDb; 
               })}
             </tbody>
           </table>
+        )}
+        {shown.length < rows.length && (
+          <button type="button" className="board-more" onClick={() => setAllFor(viewKey)}>
+            View all {rows.length} flights
+          </button>
         )}
       </div>
     </div>
