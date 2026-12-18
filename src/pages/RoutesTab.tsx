@@ -112,7 +112,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
   const selected = airline.routes.find((r) => r.id === selectedId) || null;
   const checkedIds = useMemo(() => new Set([...checked].filter((id) => airline.routes.some((r) => r.id === id))), [checked, airline.routes]);
 
-  const rows = useMemo(() => {
+  const sortedRows = useMemo(() => {
     const q = filter.trim().toLowerCase();
     let list = airline.routes.map((r, i) => ({ r, i }));
     if (focus) list = list.filter(({ r }) => r.from === focus || r.to === focus);
@@ -139,6 +139,27 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
     };
     return sortRows(list, val, sort.dir);
   }, [airline, filter, f, nFilters, focus, sort, stats, db]);
+
+  // Editing a route doesn't move it: the order is set when you sort, filter or
+  // focus, and kept through edits. New routes go to the top; "Sort again" re-sorts.
+  const orderKey = `${filter}|${JSON.stringify(f)}|${focus}|${sort.key}|${sort.dir}`;
+  const [resort, setResort] = useState(0);
+  const frozen = useRef<{ key: string; ids: string[] } | null>(null);
+  const rows = useMemo(() => {
+    const key = `${orderKey}|${resort}`;
+    const ids = sortedRows.map(({ r }) => r.id);
+    if (!frozen.current || frozen.current.key !== key) {
+      frozen.current = { key, ids };
+      return sortedRows;
+    }
+    const byId = new Map(sortedRows.map((x) => [x.r.id, x]));
+    const kept = frozen.current.ids.filter((id) => byId.has(id));
+    const keptSet = new Set(kept);
+    const order = [...ids.filter((id) => !keptSet.has(id)), ...kept];
+    frozen.current = { key, ids: order };
+    return order.map((id) => byId.get(id)!);
+  }, [sortedRows, orderKey, resort]);
+  const outOfOrder = rows.some((x, k) => x !== sortedRows[k]);
 
   const selIndex = selectedId ? rows.findIndex(({ r }) => r.id === selectedId) + 1 : 0;
   const rowLimit = useRowLimit(rows.length, `${filter}|${JSON.stringify(f)}|${focus}|${sort.key}|${sort.dir}`, selIndex, mem.restored?.shown);
@@ -321,6 +342,11 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
             <button type="button" className={copying ? 'primary' : ''} aria-pressed={copying} onClick={() => (copying ? endCopy() : startCopy())}>
               Copy routes
             </button>
+            {outOfOrder && (
+              <button type="button" onClick={() => setResort((n) => n + 1)}>
+                Sort again
+              </button>
+            )}
             {focus && (
               <span className="chip">
                 <AirportLink slug={airline.slug} code={focus}>

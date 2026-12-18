@@ -440,6 +440,21 @@ await check('filter and sort the table', async () => {
   await page.locator('th', { hasText: 'Distance' }).click();
   const top = await page.locator('tr.route-row td.strong').first().innerText();
   assert.match(top, /SYD/);
+  // Editing a route doesn't move it; "Sort again" does.
+  await page.locator('th', { hasText: 'Each way' }).click(); // fewest flights first
+  const names = page.locator('tr.route-row td.strong');
+  const before = await names.allInnerTexts();
+  const target = before[0];
+  await page.locator('tr.route-row', { hasText: target }).first().locator('td').nth(1).click();
+  const ed = page.locator('.route-editor');
+  for (let i = 0; i < 12; i++) await ed.getByRole('button', { name: 'More flights' }).first().click();
+  assert.deepEqual(await names.allInnerTexts(), before);
+  await page.getByRole('button', { name: 'Sort again' }).click();
+  const after = await names.allInnerTexts();
+  assert.notEqual(after[0], target);
+  assert.equal(await page.getByRole('button', { name: 'Sort again' }).count(), 0);
+  for (let i = 0; i < 12; i++) await ed.getByRole('button', { name: 'Fewer flights' }).first().click();
+  await page.getByRole('button', { name: 'Close editor' }).click();
 });
 
 await check('batch: set aircraft, delete, undo/redo', async () => {
