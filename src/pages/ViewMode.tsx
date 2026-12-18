@@ -1,5 +1,6 @@
-import { Fragment, lazy, Suspense, useMemo, useState } from 'react';
-import { useSort } from '../lib/useSort';
+import { Fragment, lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { useSort, type SortState } from '../lib/useSort';
+import { usePageMemory } from '../components/pageMemory';
 import { AirportLink } from '../components/AirportLink';
 const RouteTimetable = lazy(() => import('../components/RouteTimetable').then((m) => ({ default: m.RouteTimetable })));
 import type { AirportDb } from '../lib/airports';
@@ -14,9 +15,11 @@ import { formatDistance, formatDuration, blockMinutes } from '../lib/geo';
 import { aircraftMix, routeStats, servicesFor, weeklyFlights, weeklySeats } from '../lib/schedule';
 
 export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
-  const [f, setF] = useState<Filters>(EMPTY_FILTERS);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [focus, setFocus] = useState<string | null>(null);
+  // Back to this page restores the list as it was (filters, open route, sort, rows loaded, scroll).
+  const mem = usePageMemory<{ f: Filters; selectedId: string | null; focus: string | null; sort: SortState; shown: number }>('view');
+  const [f, setF] = useState<Filters>(mem.restored?.f ?? EMPTY_FILTERS);
+  const [selectedId, setSelectedId] = useState<string | null>(mem.restored?.selectedId ?? null);
+  const [focus, setFocus] = useState<string | null>(mem.restored?.focus ?? null);
   const mobile = useMobile();
   const [filtersOpen, setFiltersOpen] = useState(false);
 
@@ -55,10 +58,11 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
     weekly: (r) => r.services.reduce((n, s) => n + weeklyFlights(s), 0),
     aircraft: (r) => mixOf(r).map((m) => aircraftLabel(m.id)).join(', '),
     seats: (r) => r.services.reduce((n, s) => n + weeklySeats(s, airline, r.route), 0),
-  });
+  }, mem.restored?.sort ?? null);
   const sortedRows = vSort.sorted;
   const selIndex = selectedId ? sortedRows.findIndex(({ route }) => route.id === selectedId) + 1 : 0;
-  const rowLimit = useRowLimit(listRows.length, `${JSON.stringify(f)}|${focus}|${vSort.sort?.key}|${vSort.sort?.dir}`, selIndex);
+  const rowLimit = useRowLimit(listRows.length, `${JSON.stringify(f)}|${focus}|${vSort.sort?.key}|${vSort.sort?.dir}`, selIndex, mem.restored?.shown);
+  useEffect(() => mem.remember({ f, selectedId, focus, sort: vSort.sort, shown: rowLimit.shown }), [f, selectedId, focus, vSort.sort, rowLimit.shown]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fitKey = `${f.origins.join()}|${f.dests.join()}|${f.countries.join()}|${f.aircraft.join()}|${f.hauls.join()}|${f.minDist}|${f.maxDist}`;
 

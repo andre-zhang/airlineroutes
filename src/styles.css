@@ -1769,6 +1769,7 @@ table.fleet-needed tr.click-row.on td {
     border: none !important;
     border-top: 1px solid var(--rule-strong) !important;
     overflow-y: auto;
+    overscroll-behavior: contain; /* scrolling the sheet never drags the page behind it */
     box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.18);
     padding: 14px 16px calc(32px + env(safe-area-inset-bottom)) !important;
   }

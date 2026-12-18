@@ -6,8 +6,8 @@ const STEP = 150;
  * Render long tables in batches: the first STEP rows, then more as a sentinel
  * row scrolls into view. Keeps the page light with hundreds of routes.
  */
-export function useRowLimit(total: number, resetKey: string, mustShow = 0) {
-  const [limit, setLimit] = useState(STEP);
+export function useRowLimit(total: number, resetKey: string, mustShow = 0, initial = STEP) {
+  const [limit, setLimit] = useState(Math.max(STEP, initial));
   const [key, setKey] = useState(resetKey);
   if (key !== resetKey) {
     setKey(resetKey);

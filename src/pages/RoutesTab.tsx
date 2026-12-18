@@ -10,6 +10,7 @@ import { CABIN_LABEL } from '../lib/cabins';
 import { sortRows } from '../lib/useSort';
 import { planCopy } from '../lib/copyRoutes';
 import { useRowLimit } from '../components/useRowLimit';
+import { usePageMemory } from '../components/pageMemory';
 import { AirportInput, type AirportInputHandle } from '../components/AirportInput';
 import { AircraftSelect, FrequencyInput, ServiceEditor } from '../components/ServiceEditor';
 import { aircraftById, aircraftLabel } from '../lib/aircraft';
@@ -75,13 +76,15 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
     const id = new URLSearchParams(location.search).get('route');
     return id && airline.routes.some((r) => r.id === id) ? id : null;
   });
-  const [focus, setFocus] = useState<string | null>(null);
+  // Back to this page restores the list as it was (filters, sort, rows loaded, scroll).
+  const mem = usePageMemory<{ filter: string; f: Filters; sort: { key: SortKey; dir: 1 | -1 }; focus: string | null; shown: number }>('routes');
+  const [focus, setFocus] = useState<string | null>(mem.restored?.focus ?? null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
-  const [filter, setFilter] = useState('');
-  const [f, setF] = useState<Filters>(EMPTY_FILTERS);
+  const [filter, setFilter] = useState(mem.restored?.filter ?? '');
+  const [f, setF] = useState<Filters>(mem.restored?.f ?? EMPTY_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const nFilters = filterCount(f);
-  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'added', dir: -1 });
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>(mem.restored?.sort ?? { key: 'added', dir: -1 });
   const panel = usePanelWidth();
   const mobile = useMobile();
   const [adding, setAdding] = useState(false);
@@ -138,7 +141,8 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
   }, [airline, filter, f, nFilters, focus, sort, stats, db]);
 
   const selIndex = selectedId ? rows.findIndex(({ r }) => r.id === selectedId) + 1 : 0;
-  const rowLimit = useRowLimit(rows.length, `${filter}|${JSON.stringify(f)}|${focus}|${sort.key}|${sort.dir}`, selIndex);
+  const rowLimit = useRowLimit(rows.length, `${filter}|${JSON.stringify(f)}|${focus}|${sort.key}|${sort.dir}`, selIndex, mem.restored?.shown);
+  useEffect(() => mem.remember({ filter, f, sort, focus, shown: rowLimit.shown }), [filter, f, sort, focus, rowLimit.shown]); // eslint-disable-line react-hooks/exhaustive-deps
 
 
   const totals = useMemo(() => {
@@ -263,6 +267,16 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
   }
   // Phones: the editor is a sheet over the page, opened by tapping a route or "+ Route".
   const sheet = mobile && (copying ? copySheet : checkedIds.size > 0 || !!selected || adding);
+  // Closing the sheet returns the list to where it was when the sheet opened.
+  const sheetY = useRef<number | null>(null);
+  useEffect(() => {
+    if (sheet) sheetY.current ??= window.scrollY;
+    else if (sheetY.current !== null) {
+      const y = sheetY.current;
+      sheetY.current = null;
+      if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
+    }
+  }, [sheet]);
 
   return (
     <div className={`routes-page${sheet ? ' sheet-open' : ''}`} style={mobile ? undefined : { gridTemplateColumns: `minmax(0, 1fr) ${panel.width}px` }}>

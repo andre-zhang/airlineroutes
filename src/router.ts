@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 
 // Each history entry made by the app carries its depth, so "back" can tell
 // whether there is an earlier page of ours to return to.
-const depth = (): number => (history.state && typeof history.state.depth === 'number' ? history.state.depth : 0);
+export const depth = (): number => (history.state && typeof history.state.depth === 'number' ? history.state.depth : 0);
 
 export function navigate(to: string, replace = false) {
   if (to === location.pathname + location.search) return;
