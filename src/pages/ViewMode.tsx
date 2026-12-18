@@ -8,7 +8,7 @@ import type { Airline } from '../lib/types';
 import { RouteMap, type MapRoute } from '../components/RouteMap';
 import { useRowLimit } from '../components/useRowLimit';
 import { useMobile } from '../components/useMobile';
-import { EMPTY_FILTERS, FilterFields, filterCount, matchesFilters, type Filters } from '../components/RouteFilters';
+import { EMPTY_FILTERS, FilterFields, filterCount, matchesFilters, SortField, type Filters } from '../components/RouteFilters';
 import { linkHandler } from '../router';
 import { aircraftById, aircraftLabel } from '../lib/aircraft';
 import { formatDistance, formatDuration, blockMinutes } from '../lib/geo';
@@ -49,9 +49,11 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
     [shown, focus],
   );
   type Row = (typeof listRows)[number];
+  const addedAt = useMemo(() => new Map(airline.routes.map((r, i) => [r.id, i])), [airline.routes]);
   const mixOf = (r: Row) => aircraftMix({ count: 0, per: 'day', runs: r.services.flatMap((s) => s.runs) });
   const vSort = useSort(listRows, {
     route: (r) => `${r.route.from}${r.route.to}`,
+    added: (r) => addedAt.get(r.route.id) ?? 0,
     cities: (r) => `${db.byCode.get(r.route.from)?.city || ''} ${db.byCode.get(r.route.to)?.city || ''}`,
     distance: (r) => r.stats.km,
     block: (r) => blockMinutes(r.stats.km, aircraftById(mixOf(r)[0]?.id)?.cruiseKmh),
@@ -95,6 +97,7 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
             </button>
           </div>
         )}
+        {mobile && <SortField sort={vSort.sort ?? { key: 'route', dir: 1 }} onChange={vSort.setSort} />}
         <FilterFields f={f} onChange={setF} airline={airline} db={db} />
       </aside>
 

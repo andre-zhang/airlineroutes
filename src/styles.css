@@ -2319,3 +2319,11 @@ table.copy-list td:first-child {
     font-size: 11px;
   }
 }
+.sort-field select {
+  margin-right: 8px;
+  margin-bottom: 6px;
+}
+.sort-field .seg {
+  display: inline-flex;
+  vertical-align: top;
+}

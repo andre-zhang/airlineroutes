@@ -5,7 +5,7 @@ import type { AirportDb } from '../lib/airports';
 import type { Airline, CabinKind, Per, Route } from '../lib/types';
 import type { Update } from './AirlinePage';
 import { RouteMap } from '../components/RouteMap';
-import { EMPTY_FILTERS, FilterFields, filterCount, matchesFilters, type Filters } from '../components/RouteFilters';
+import { EMPTY_FILTERS, FilterFields, filterCount, matchesFilters, SortField, type Filters } from '../components/RouteFilters';
 import { CABIN_LABEL } from '../lib/cabins';
 import { sortRows } from '../lib/useSort';
 import { planCopy } from '../lib/copyRoutes';
@@ -31,7 +31,7 @@ function cachedStats(r: Route, db: AirportDb): RouteStats | null {
   return statsCache.get(r)!;
 }
 
-type SortKey = 'added' | 'route' | 'cities' | 'distance' | 'block' | 'weekly' | 'aircraft' | 'seasonal';
+type SortKey = 'added' | 'route' | 'cities' | 'distance' | 'block' | 'weekly' | 'aircraft' | 'seasonal' | 'seats';
 
 const PANEL_KEY = 'airlineroutes:panelWidth';
 const MIN_PANEL = 320;
@@ -133,6 +133,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
         case 'distance': return stats.get(r.id)?.km ?? 0;
         case 'block': return stats.get(r.id)?.minutes ?? 0;
         case 'weekly': return weeklyFlights(r.base);
+        case 'seats': return weeklySeats(r.base, airline, r);
         case 'aircraft': return aircraftMix(r.base).map((m) => aircraftLabel(m.id)).join(', ');
         case 'seasonal': return r.supplements.reduce((n, s) => n + weeklyFlights(s), 0) || '';
       }
@@ -332,6 +333,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
                         Done
                       </button>
                     </div>
+                    {mobile && <SortField sort={sort} onChange={setSort} />}
                     <FilterFields f={f} onChange={setF} airline={airline} db={db} />
                   </aside>
                 </>

@@ -1099,6 +1099,21 @@ await check('phone: view-first layout, editing behind menus', async () => {
   // Filters live in a sheet.
   assert.ok(!(await m.getByLabel('Period').isVisible()));
   await m.getByRole('button', { name: 'Filters' }).click();
+  // Sort lives in the sheet too: daily seats, most first, then fewest first.
+  const codesNow = async () => (await m.locator('.m-routes .m-route .mono').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
+  const byCode = await codesNow();
+  await m.getByLabel('Sort by').selectOption('seats');
+  const most = await codesNow();
+  assert.notDeepEqual(most, byCode);
+  await m.getByRole('button', { name: 'Fewest first' }).click();
+  assert.notDeepEqual(await codesNow(), most);
+  await m.getByLabel('Sort by').selectOption('route');
+  assert.deepEqual(await codesNow(), byCode);
+  // Premium heavy only.
+  await m.getByText('Premium heavy only').click();
+  const nPremium = await m.locator('.m-routes .m-route').count();
+  assert.ok(nPremium >= 1 && nPremium < byCode.length, `${nPremium} premium-heavy of ${byCode.length}`); // set up in the cabins test
+  await m.getByText('Premium heavy only').click();
   await m.getByLabel('Period').selectOption('7');
   await m.getByRole('button', { name: 'Done' }).click();
   assert.ok(!(await m.getByLabel('Period').isVisible()));
