@@ -239,7 +239,13 @@ await check('new route: origin remembered after reload, seasonal added up front'
   await page.locator('.ac-list li').first().waitFor();
   await qaTo().press('Tab');
   await np().locator('input[aria-label=Flights]').first().fill('5');
-  await np().locator('select[aria-label=Per]').first().selectOption('week');
+  // + and − step the count; the day/week toggle leaves it alone.
+  await np().getByRole('button', { name: 'More flights' }).first().click();
+  assert.equal(await np().locator('input[aria-label=Flights]').first().inputValue(), '6');
+  await np().getByRole('button', { name: 'Fewer flights' }).first().click();
+  assert.equal(await np().locator('input[aria-label=Flights]').first().inputValue(), '5');
+  await np().getByRole('group', { name: 'Per' }).first().getByRole('button', { name: 'per week' }).click();
+  assert.equal(await np().locator('input[aria-label=Flights]').first().inputValue(), '5');
   await np().locator('select[aria-label="Aircraft for all flights"]').selectOption({ label: 'B777-300ER' });
   await np().getByRole('button', { name: 'Apply to all' }).click();
   await np().getByRole('button', { name: '+ Seasonal flights' }).click();
@@ -251,7 +257,7 @@ await check('new route: origin remembered after reload, seasonal added up front'
   await page.locator('.ac-list li').first().waitFor();
   await qaFrom().press('Enter');
   await np().getByRole('button', { name: /^Remove/ }).click();
-  await np().locator('select[aria-label=Per]').first().selectOption('day');
+  await np().getByRole('group', { name: 'Per' }).first().getByRole('button', { name: 'per day' }).click();
   for (const [q, ac, n] of [['LAX', 'B787-9', 1], ['sydney', 'A320neo', 1], ['boston', 'A320neo', 2], ['amsterdam', 'A320neo', 1]]) {
     await np().locator('input[aria-label=Flights]').first().fill(String(n));
     for (let i = 1; i <= n; i++) await np().getByLabel(`Daily flight ${i} aircraft`).selectOption({ label: ac });
@@ -299,7 +305,7 @@ await check('route editor: frequency, per-run aircraft, apply to all', async () 
   assert.match(row, /B777-300ER ×2, B787-9 ×1/);
   // shrinking keeps leading runs
   await ed.locator('.service').first().locator('input[aria-label=Flights]').fill('2');
-  await ed.locator('.service').first().locator('select[aria-label=Per]').selectOption('week');
+  await ed.locator('.service').first().getByRole('button', { name: 'per week' }).click();
   await saved();
   const r2 = (await api('northwind-air')).routes.find((x) => x.from === 'LHR' && x.to === 'JFK');
   assert.deepEqual(r2.base, { count: 2, per: 'week', runs: ['b777-300er', 'b787-9'] });
@@ -308,7 +314,7 @@ await check('route editor: frequency, per-run aircraft, apply to all', async () 
   await ed.locator('.service').first().locator('input[aria-label=Flights]').blur();
   assert.equal(await ed.locator('.service').first().locator('input[aria-label=Flights]').inputValue(), '2');
   await ed.locator('.service').first().locator('input[aria-label=Flights]').fill('1');
-  await ed.locator('.service').first().locator('select[aria-label=Per]').selectOption('day');
+  await ed.locator('.service').first().getByRole('button', { name: 'per day' }).click();
 });
 
 await check('route editor: seasonal supplements', async () => {
@@ -510,13 +516,12 @@ await check('departure board, arrivals and flight page', async () => {
   await page.locator('.airport-page .board').waitFor();
   assert.equal(await page.getByLabel('Airport').inputValue(), 'LHR');
   assert.equal(await page.getByLabel('Display name').count(), 0); // renaming is behind a button
-  // Airport stats: routes, departures a day (and the busiest season), seats, busiest and longest route.
+  // Airport stats: routes, departures a day (and the busiest season), seats, countries, aircraft types.
   const stats = await page.locator('.ap-stats').innerText();
   assert.match(stats, /^9\s*Routes/);
   assert.match(stats, /\d+\s*Departures a day\s*12 in Summer/);
   assert.match(stats, /Seats a day/);
-  assert.match(stats, /Busiest route\s*.+\d+\/day/);
-  assert.match(stats, /Longest route\s*.+km/);
+  assert.doesNotMatch(stats, /Busiest|Longest/);
   assert.equal(await page.locator('.board-more').count(), 0); // short days show every flight
   const rows = page.locator('.board tbody tr');
   await page.getByLabel('Date').fill('2026-01-14');

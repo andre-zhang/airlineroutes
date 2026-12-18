@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import type { AirportDb } from '../lib/airports';
 import { aircraftLabel } from '../lib/aircraft';
 import { aircraftMix, weeklyFlights, weeklySeats } from '../lib/schedule';
-import { distanceKm, formatDistance } from '../lib/geo';
 import type { Airline, Route } from '../lib/types';
 import type { Update } from './AirlinePage';
 import { backHandler, linkHandler, navigate } from '../router';
@@ -194,20 +193,13 @@ function AirportPage({ airline, db, update, code, routes }: { airline: Airline; 
 /** Departures from this airport: averages over the year (seasonal flights count for their months), plus the busiest season. */
 function AirportStats({ airline, db, code, routes }: { airline: Airline; db: AirportDb; code: string; routes: Route[] }) {
   const st = useMemo(() => {
-    const here = db.byCode.get(code)!;
     const months = Array.from({ length: 12 }, () => ({ flights: 0, seats: 0 }));
-    const perRoute = new Map<string, number>();
     const types = new Set<string>();
     const countries = new Set<string>();
-    let longest = { km: 0, to: '' };
     for (const r of routes) {
       const to = r.from === code ? r.to : r.from;
       const o = db.byCode.get(to);
-      if (o) {
-        countries.add(o.country);
-        const km = distanceKm(here.lat, here.lon, o.lat, o.lon);
-        if (km > longest.km) longest = { km, to };
-      }
+      if (o) countries.add(o.country);
       for (let m = 1; m <= 12; m++) {
         // Every route is a round trip: its flights each way leave here once.
         const on = [r.base, ...r.supplements.filter((s) => airline.seasons.find((x) => x.id === s.seasonId)?.months.includes(m))];
@@ -217,15 +209,12 @@ function AirportStats({ airline, db, code, routes }: { airline: Airline; db: Air
           for (const id of s.runs) if (id) types.add(id);
         }
       }
-      perRoute.set(to, (perRoute.get(to) || 0) + weeklyFlights(r.base));
     }
     const avg = (k: 'flights' | 'seats') => months.reduce((n, x) => n + x[k], 0) / 12 / 7;
     const peakM = months.reduce((b, x, i) => (x.flights > months[b].flights ? i : b), 0);
-    const busiest = [...perRoute.entries()].sort((a, b) => b[1] - a[1])[0];
-    return { deps: avg('flights'), seats: avg('seats'), peak: months[peakM].flights / 7, peakSeason: airline.seasons.find((s) => s.months.includes(peakM + 1)), countries: countries.size, types: types.size, longest, busiest };
+    return { deps: avg('flights'), seats: avg('seats'), peak: months[peakM].flights / 7, peakSeason: airline.seasons.find((s) => s.months.includes(peakM + 1)), countries: countries.size, types: types.size };
   }, [airline, db, code, routes]);
   const round = (n: number) => Math.round(n).toLocaleString();
-  const city = (c: string) => db.byCode.get(c)?.city || c;
   return (
     <div className="ap-stats">
       <div>
@@ -253,24 +242,6 @@ function AirportStats({ airline, db, code, routes }: { airline: Airline; db: Air
         <b>{st.types}</b>
         <span>Aircraft types</span>
       </div>
-      {st.busiest && (
-        <div>
-          <b className="mono">{st.busiest[0]}</b>
-          <span>Busiest route</span>
-          <small>
-            {city(st.busiest[0])}, {Math.round(st.busiest[1] / 7) >= 1 ? `${Math.round(st.busiest[1] / 7)}/day` : `${st.busiest[1]}/wk`}
-          </small>
-        </div>
-      )}
-      {st.longest.to && (
-        <div>
-          <b className="mono">{st.longest.to}</b>
-          <span>Longest route</span>
-          <small>
-            {city(st.longest.to)}, {formatDistance(st.longest.km, airline.units)}
-          </small>
-        </div>
-      )}
     </div>
   );
 }

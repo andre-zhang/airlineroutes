@@ -68,9 +68,18 @@ export function FrequencyInput({
     if (Number.isFinite(n) && n >= 1) onChange(Math.min(MAX_RUNS, n), per);
     setDraft(null);
   };
+  const step = (d: number) => {
+    setDraft(null);
+    onChange(Math.max(1, Math.min(MAX_RUNS, count + d)), per);
+  };
   return (
     <span className="freq">
+      <span className="freq-stepper">
+      <button type="button" className="freq-step" aria-label="Fewer flights" disabled={count <= 1} onClick={() => step(-1)}>
+        −
+      </button>
       <input
+        inputMode="numeric"
         type="number"
         min={1}
         max={MAX_RUNS}
@@ -84,10 +93,17 @@ export function FrequencyInput({
         onBlur={(e) => commit(e.target.value)}
         onKeyDown={onKeyDown}
       />
-      <select aria-label="Per" value={per} onChange={(e) => onChange(count, e.target.value as Per)} onKeyDown={onKeyDown}>
-        <option value="day">per day</option>
-        <option value="week">per week</option>
-      </select>
+      <button type="button" className="freq-step" aria-label="More flights" disabled={count >= MAX_RUNS} onClick={() => step(1)}>
+        +
+      </button>
+      </span>
+      <span className="seg freq-per" role="group" aria-label="Per">
+        {(['day', 'week'] as const).map((p) => (
+          <button key={p} type="button" className={per === p ? 'on' : ''} aria-pressed={per === p} onClick={() => per !== p && onChange(count, p)}>
+            per {p}
+          </button>
+        ))}
+      </span>
     </span>
   );
 }
