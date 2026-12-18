@@ -141,12 +141,11 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
   }, [airline, filter, f, nFilters, focus, sort, stats, db]);
 
   // Editing a route doesn't move it: the order is set when you sort, filter or
-  // focus, and kept through edits. New routes go to the top; "Sort again" re-sorts.
+  // focus, and kept through edits. New routes go to the top.
   const orderKey = `${filter}|${JSON.stringify(f)}|${focus}|${sort.key}|${sort.dir}`;
-  const [resort, setResort] = useState(0);
   const frozen = useRef<{ key: string; ids: string[] } | null>(null);
   const rows = useMemo(() => {
-    const key = `${orderKey}|${resort}`;
+    const key = orderKey;
     const ids = sortedRows.map(({ r }) => r.id);
     if (!frozen.current || frozen.current.key !== key) {
       frozen.current = { key, ids };
@@ -158,8 +157,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
     const order = [...ids.filter((id) => !keptSet.has(id)), ...kept];
     frozen.current = { key, ids: order };
     return order.map((id) => byId.get(id)!);
-  }, [sortedRows, orderKey, resort]);
-  const outOfOrder = rows.some((x, k) => x !== sortedRows[k]);
+  }, [sortedRows, orderKey]);
 
   const selIndex = selectedId ? rows.findIndex(({ r }) => r.id === selectedId) + 1 : 0;
   const rowLimit = useRowLimit(rows.length, `${filter}|${JSON.stringify(f)}|${focus}|${sort.key}|${sort.dir}`, selIndex, mem.restored?.shown);
@@ -342,11 +340,6 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
             <button type="button" className={copying ? 'primary' : ''} aria-pressed={copying} onClick={() => (copying ? endCopy() : startCopy())}>
               Copy routes
             </button>
-            {outOfOrder && (
-              <button type="button" onClick={() => setResort((n) => n + 1)}>
-                Sort again
-              </button>
-            )}
             {focus && (
               <span className="chip">
                 <AirportLink slug={airline.slug} code={focus}>

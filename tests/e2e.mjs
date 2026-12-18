@@ -440,7 +440,7 @@ await check('filter and sort the table', async () => {
   await page.locator('th', { hasText: 'Distance' }).click();
   const top = await page.locator('tr.route-row td.strong').first().innerText();
   assert.match(top, /SYD/);
-  // Editing a route doesn't move it; "Sort again" does.
+  // Editing a route doesn't move it; clicking a header sorts afresh.
   await page.locator('th', { hasText: 'Each way' }).click(); // fewest flights first
   const names = page.locator('tr.route-row td.strong');
   const before = await names.allInnerTexts();
@@ -449,9 +449,10 @@ await check('filter and sort the table', async () => {
   const ed = page.locator('.route-editor');
   for (let i = 0; i < 12; i++) await ed.getByRole('button', { name: 'More flights' }).first().click();
   assert.deepEqual(await names.allInnerTexts(), before);
-  await page.getByRole('button', { name: 'Sort again' }).click();
+  await page.locator('th', { hasText: 'Each way' }).click(); // most flights first
   const after = await names.allInnerTexts();
-  assert.notEqual(after[0], target);
+  assert.notDeepEqual(after, before);
+  assert.ok(after.indexOf(target) < after.length - 1, 'the edited route has more flights now, so it is no longer last');
   assert.equal(await page.getByRole('button', { name: 'Sort again' }).count(), 0);
   for (let i = 0; i < 12; i++) await ed.getByRole('button', { name: 'Fewer flights' }).first().click();
   await page.getByRole('button', { name: 'Close editor' }).click();
