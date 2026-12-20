@@ -786,11 +786,18 @@ await check('view mode: filters', async () => {
   const arcs = async (n) => page.waitForFunction((n) => document.querySelectorAll('.map .arc').length === n, n);
   await arcs(11);
   assert.equal(await page.locator('.summary').count(), 0); // no facts block
-  await page.getByLabel('Add from').selectOption('MAN');
+  // Cities: a route matches at either end
+  await page.getByLabel('Add cities').selectOption('MAN');
   await arcs(2);
-  await page.getByRole('button', { name: 'Remove From MAN' }).click();
-  await page.getByLabel('Add to').selectOption('LHR');
+  await page.getByRole('button', { name: 'Remove Cities MAN' }).click();
+  await page.getByLabel('Add cities').selectOption('LHR');
   await arcs(9);
+  // London (LON) stands for all its airports, which here is just LHR
+  await page.getByRole('button', { name: 'Remove Cities LHR' }).click();
+  assert.equal(await page.getByLabel('Add cities').locator('option[value="LON"]').count(), 0); // only one London airport flown
+  await page.getByLabel('Add cities').selectOption('MAN');
+  await page.getByLabel('Add cities').selectOption('LHR');
+  await page.waitForFunction(() => { const n = document.querySelectorAll('.map .arc').length; return n >= 9 && n <= 11; });
   await page.getByRole('button', { name: 'Clear filters' }).click();
   // country: either end of the route
   await page.getByLabel('Add country').selectOption('IE');

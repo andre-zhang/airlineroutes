@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { AirportDb } from '../lib/airports';
 import { aircraftLabel } from '../lib/aircraft';
 import { aircraftMix, weeklyFlights, weeklySeats } from '../lib/schedule';
@@ -8,6 +8,9 @@ import { backHandler, linkHandler, navigate } from '../router';
 import { Board } from './Board';
 import { AirportLink } from '../components/AirportLink';
 import { useSort } from '../lib/useSort';
+import { PickList, SortField, type SortOption } from '../components/RouteFilters';
+import { useMobile } from '../components/useMobile';
+import { usePageMemory } from '../components/pageMemory';
 import { metro, metroOf, metroRoutes, servedMetros, type Metro } from '../lib/metros';
 
 export function AirportsTab({ airline, db, update, code }: { airline: Airline; db: AirportDb; update: Update; code?: string }) {
@@ -24,18 +27,34 @@ export function AirportsTab({ airline, db, update, code }: { airline: Airline; d
   return <AirportList airline={airline} db={db} served={served} />;
 }
 
+type Show = 'all' | 'cities' | 'airports';
+type ApFilters = { show: Show; countries: string[] };
+const NO_FILTERS: ApFilters = { show: 'all', countries: [] };
+const SORTS: SortOption<string>[] = [
+  { key: 'display', label: 'Name', dir: 1, dirs: ['A–Z', 'Z–A'] },
+  { key: 'code', label: 'Code', dir: 1, dirs: ['A–Z', 'Z–A'] },
+  { key: 'country', label: 'Country', dir: 1, dirs: ['A–Z', 'Z–A'] },
+  { key: 'routes', label: 'Routes', dir: -1, dirs: ['Fewest first', 'Most first'] },
+];
+
 function AirportList({ airline, db, served }: { airline: Airline; db: AirportDb; served: Map<string, Route[]> }) {
-  const [q, setQ] = useState('');
-  type Row = { iata: string; city: string; name: string; countryName: string; keywords: string; n: number; metro?: boolean };
+  const mem = usePageMemory<{ q: string; f: ApFilters; sort: { key: string; dir: 1 | -1 } | null }>('airports');
+  const [q, setQ] = useState(mem.restored?.q ?? '');
+  const [f, setF] = useState<ApFilters>({ ...NO_FILTERS, ...(mem.restored?.f || {}) });
+  const [open, setOpen] = useState(false);
+  const mobile = useMobile();
+  const nFilters = (f.show !== 'all' ? 1 : 0) + f.countries.length;
+  type Row = { iata: string; city: string; name: string; country: string; countryName: string; keywords: string; n: number; metro?: boolean };
   const all = useMemo<Row[]>(() => {
     const aps = [...served.keys()]
       .map((c) => db.byCode.get(c))
       .filter((a) => !!a)
-      .map((a) => ({ iata: a!.iata, city: a!.city, name: a!.name, countryName: a!.countryName, keywords: a!.keywords, n: served.get(a!.iata)!.length }));
+      .map((a) => ({ iata: a!.iata, city: a!.city, name: a!.name, country: a!.country, countryName: a!.countryName, keywords: a!.keywords, n: served.get(a!.iata)!.length }));
     const metros = servedMetros(db, served).map(({ metro: m, routes }) => ({
       iata: m.code,
       city: m.city,
       name: m.airports.filter((c) => served.has(c)).join(', '),
+      country: m.country,
       countryName: m.countryName,
       keywords: '',
       n: routes.length,
@@ -44,7 +63,14 @@ function AirportList({ airline, db, served }: { airline: Airline; db: AirportDb;
     return [...metros, ...aps];
   }, [db, served]);
   const t = q.trim().toLowerCase();
+  const countries = useMemo(() => {
+    const m = new Map(all.map((a) => [a.country, a.countryName]));
+    return [...m.entries()].sort((x, y) => x[1].localeCompare(y[1]));
+  }, [all]);
+  const countryName = new Map(countries);
   const rows = all
+    .filter((a) => f.show === 'all' || (f.show === 'cities') === !!a.metro)
+    .filter((a) => !f.countries.length || f.countries.includes(a.country))
     .filter((a) => !t || `${a.iata} ${a.name} ${a.city} ${a.countryName}`.toLowerCase().includes(t))
     .sort((a, b) => b.n - a.n || a.iata.localeCompare(b.iata));
   const apSort = useSort(rows, {
@@ -53,11 +79,54 @@ function AirportList({ airline, db, served }: { airline: Airline; db: AirportDb;
     airport: (a) => a.name,
     country: (a) => a.countryName,
     routes: (a) => a.n,
-  });
+  }, mem.restored?.sort ?? null);
+  useEffect(() => mem.remember({ q, f, sort: apSort.sort }), [q, f, apSort.sort]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="page airports-page">
       <div className="table-head">
         <input className="filter" placeholder="Filter" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter airports" />
+        <span className="filters-anchor">
+          <button type="button" className={nFilters ? 'primary' : ''} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+            Filters{nFilters ? <> <span className="count-badge">{nFilters}</span></> : null}
+          </button>
+          {open && (
+            <>
+              <div className="m-scrim pop-scrim" onClick={() => setOpen(false)} />
+              <aside className={`filters ${mobile ? 'sheet' : 'pop'}`} aria-label="Filters">
+                <div className="sheet-head">
+                  <b>Filters</b>
+                  <button type="button" className="primary" onClick={() => setOpen(false)}>
+                    Done
+                  </button>
+                </div>
+                {mobile && <SortField sort={apSort.sort ?? { key: 'routes', dir: -1 }} onChange={apSort.setSort} choices={SORTS} />}
+                <fieldset>
+                  <legend>Show</legend>
+                  <span className="seg" role="group" aria-label="Show">
+                    {(['all', 'cities', 'airports'] as const).map((v) => (
+                      <button key={v} type="button" className={f.show === v ? 'on' : ''} aria-pressed={f.show === v} onClick={() => setF({ ...f, show: v })}>
+                        {v === 'all' ? 'All' : v === 'cities' ? 'Cities' : 'Airports'}
+                      </button>
+                    ))}
+                  </span>
+                </fieldset>
+                <PickList
+                  label="Country"
+                  options={countries.map(([c]) => c)}
+                  value={f.countries}
+                  name={(c) => countryName.get(c) || c}
+                  optionName={(c) => countryName.get(c) || c}
+                  onChange={(v) => setF({ ...f, countries: v })}
+                />
+                {nFilters > 0 && (
+                  <button className="link" onClick={() => setF(NO_FILTERS)}>
+                    Clear filters
+                  </button>
+                )}
+              </aside>
+            </>
+          )}
+        </span>
       </div>
       <div className="scroll-x">
         <table className="list airports">

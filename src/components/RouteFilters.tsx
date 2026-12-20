@@ -6,13 +6,14 @@ import { aircraftLabel } from '../lib/aircraft';
 import { convert, distanceKm, haul, HAUL_LABEL, type Haul } from '../lib/geo';
 import { MONTHS, servicesFor } from '../lib/schedule';
 import type { Airline, Route } from '../lib/types';
+import { metro, servedMetros } from '../lib/metros';
 
 const HAULS: Haul[] = ['short', 'medium', 'long', 'ultra'];
 
 export interface Filters {
   month: number;
-  origins: string[];
-  dests: string[];
+  /** Airports or metro codes (NYC): a route matches when either end is one. */
+  places: string[];
   countries: string[];
   aircraft: string[];
   hauls: Haul[];
@@ -22,18 +23,28 @@ export interface Filters {
   premium?: boolean;
 }
 
-export const EMPTY_FILTERS: Filters = { month: 0, origins: [], dests: [], countries: [], aircraft: [], hauls: [], minDist: '', maxDist: '', premium: false };
+export const EMPTY_FILTERS: Filters = { month: 0, places: [], countries: [], aircraft: [], hauls: [], minDist: '', maxDist: '', premium: false };
 
 export const filterCount = (f: Filters) =>
-  f.origins.length + f.dests.length + f.countries.length + f.aircraft.length + f.hauls.length + (f.month ? 1 : 0) + (f.minDist || f.maxDist ? 1 : 0) + (f.premium ? 1 : 0);
+  f.places.length + f.countries.length + f.aircraft.length + f.hauls.length + (f.month ? 1 : 0) + (f.minDist || f.maxDist ? 1 : 0) + (f.premium ? 1 : 0);
 
-/** Whether a route passes the filters. Routes are two-way, so From/To match either direction, and a country either end. */
+/** Filters saved before a field was added (or renamed) get its empty value. */
+export const withDefaults = (f: Partial<Filters> | undefined): Filters => ({ ...EMPTY_FILTERS, ...(f || {}) });
+
+/** The airports picked, with a metro standing for each of its airports. */
+export function placeAirports(f: Filters, db: AirportDb): string[] {
+  return f.places.flatMap((c) => metro(c, db)?.airports || [c]);
+}
+
+/** Whether a route passes the filters. A place or a country matches either end. */
 export function matchesFilters(route: Route, f: Filters, airline: Airline, db: AirportDb): boolean {
   const a = db.byCode.get(route.from);
   const b = db.byCode.get(route.to);
   if (!a || !b) return false;
-  const ok = (x: string, y: string) => (!f.origins.length || f.origins.includes(x)) && (!f.dests.length || f.dests.includes(y));
-  if (!ok(route.from, route.to) && !ok(route.to, route.from)) return false;
+  if (f.places.length) {
+    const at = placeAirports(f, db);
+    if (!at.includes(route.from) && !at.includes(route.to)) return false;
+  }
   if (f.countries.length && !f.countries.includes(a.country) && !f.countries.includes(b.country)) return false;
   if (f.premium && route.cabin !== 'premium') return false;
   const km = distanceKm(a.lat, a.lon, b.lat, b.lon);
@@ -66,7 +77,17 @@ export function FilterFields({ f, onChange, airline, db }: { f: Filters; onChang
     return [...s].sort((a, b) => aircraftLabel(a).localeCompare(aircraftLabel(b)));
   }, [airline.routes]);
 
-  const apName = (c: string) => `${c} ${db.byCode.get(c)?.city || db.byCode.get(c)?.name || ''}`;
+  // Cities: a metro (all its airports) as well as each airport on its own.
+  const places = useMemo(() => {
+    const served = new Map<string, Route[]>();
+    for (const r of airline.routes) for (const c of [r.from, r.to]) served.set(c, [...(served.get(c) || []), r]);
+    return [...servedMetros(db, served).map((m) => m.metro.code), ...airports].sort();
+  }, [airline.routes, airports, db]);
+  const apName = (c: string) => {
+    const m = metro(c, db);
+    if (m) return `${c} ${m.city} (all airports)`;
+    return `${c} ${db.byCode.get(c)?.city || db.byCode.get(c)?.name || ''}`;
+  };
   const countryName = new Map(countries);
 
   return (
@@ -83,8 +104,7 @@ export function FilterFields({ f, onChange, airline, db }: { f: Filters; onChang
         </select>
       </label>
 
-      <PickList label="From" options={airports} value={f.origins} name={(c) => c} optionName={apName} mono onChange={(v) => set('origins', v)} />
-      <PickList label="To" options={airports} value={f.dests} name={(c) => c} optionName={apName} mono onChange={(v) => set('dests', v)} />
+      <PickList label="Cities" options={places} value={f.places} name={(c) => c} optionName={apName} mono onChange={(v) => set('places', v)} />
       <PickList
         label="Country"
         options={countries.map(([c]) => c)}
@@ -136,7 +156,7 @@ export function FilterFields({ f, onChange, airline, db }: { f: Filters; onChang
   );
 }
 
-function PickList({
+export function PickList({
   label,
   options,
   value,
@@ -189,8 +209,19 @@ const SORT_CHOICES: { key: SortChoice; label: string; dir: 1 | -1; dirs: [string
   { key: 'seats', label: 'Daily seats', dir: -1, dirs: ['Fewest first', 'Most first'] },
 ];
 
+export type SortOption<K extends string> = { key: K; label: string; dir: 1 | -1; dirs: [string, string] };
+
 /** Sort by one of the choices, and which way round. */
-export function SortField({ sort, onChange }: { sort: { key: string; dir: 1 | -1 }; onChange: (s: { key: SortChoice; dir: 1 | -1 }) => void }) {
+export function SortField<K extends string = SortChoice>({
+  sort,
+  onChange,
+  choices = SORT_CHOICES as unknown as SortOption<K>[],
+}: {
+  sort: { key: string; dir: 1 | -1 };
+  onChange: (s: { key: K; dir: 1 | -1 }) => void;
+  choices?: SortOption<K>[];
+}) {
+  const SORT_CHOICES = choices;
   const cur = SORT_CHOICES.find((c) => c.key === sort.key);
   return (
     <fieldset className="sort-field">

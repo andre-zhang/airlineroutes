@@ -133,9 +133,9 @@ export function Board({ airline, db, code, metro }: { airline: Airline; db: Airp
               <tr>
                 {bSort.th('time', 'Time', 'b-time')}
                 {bSort.th('flight', 'Flight', 'b-flt')}
-                {metro && kind === 'dep' && bSort.th('at', 'From', 'b-at')}
+                {metro && kind === 'dep' && bSort.th('at', 'From', 'b-at m-hide')}
                 {bSort.th('city', kind === 'dep' ? 'To' : 'From', 'b-city')}
-                {metro && kind === 'arr' && bSort.th('at', 'To', 'b-at')}
+                {metro && kind === 'arr' && bSort.th('at', 'To', 'b-at m-hide')}
                 {bSort.th('aircraft', 'Aircraft', 'm-hide')}
                 {fresh && bSort.th('reg', 'Reg', 'm-hide')}
                 {bSort.th('gate', 'Gate', 'b-gate')}
@@ -146,7 +146,7 @@ export function Board({ airline, db, code, metro }: { airline: Airline; db: Airp
               {shown.map((r) => {
                 const { leg, depDate, time, other, at } = r;
                 const atCell = metro && (
-                  <td className="b-at mono">
+                  <td className="b-at mono m-hide">
                     <AirportLink slug={airline.slug} code={at}>
                       {at}
                     </AirportLink>
@@ -173,9 +173,9 @@ export function Board({ airline, db, code, metro }: { airline: Airline; db: Airp
                             <span className="m-hide">
                               {o?.city || o?.name} <span className="dim">{other}</span>
                             </span>
-                            {/* Phones cut the name short: the code first. */}
+                            {/* Phones: one cell, which of this city's airports, then the other city. */}
                             <span className="m-only">
-                              {other} <span className="dim">{o?.city || o?.name}</span>
+                              <span className="mono">{at}</span> {o?.city || o?.name}
                             </span>
                           </>
                         ) : (

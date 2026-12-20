@@ -5,7 +5,7 @@ import type { AirportDb } from '../lib/airports';
 import type { Airline, CabinKind, Per, Route } from '../lib/types';
 import type { Update } from './AirlinePage';
 import { RouteMap } from '../components/RouteMap';
-import { EMPTY_FILTERS, FilterFields, filterCount, matchesFilters, SortField, type Filters } from '../components/RouteFilters';
+import { FilterFields, filterCount, matchesFilters, SortField, withDefaults, type Filters } from '../components/RouteFilters';
 import { CABIN_LABEL } from '../lib/cabins';
 import { sortRows } from '../lib/useSort';
 import { planCopy } from '../lib/copyRoutes';
@@ -81,7 +81,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
   const [focus, setFocus] = useState<string | null>(mem.restored?.focus ?? null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState(mem.restored?.filter ?? '');
-  const [f, setF] = useState<Filters>(mem.restored?.f ?? EMPTY_FILTERS);
+  const [f, setF] = useState<Filters>(() => withDefaults(mem.restored?.f));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const nFilters = filterCount(f);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>(mem.restored?.sort ?? { key: 'added', dir: -1 });

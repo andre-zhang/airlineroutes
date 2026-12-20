@@ -8,7 +8,7 @@ import type { Airline } from '../lib/types';
 import { RouteMap, type MapRoute } from '../components/RouteMap';
 import { useRowLimit } from '../components/useRowLimit';
 import { useMobile } from '../components/useMobile';
-import { EMPTY_FILTERS, FilterFields, filterCount, matchesFilters, SortField, type Filters } from '../components/RouteFilters';
+import { FilterFields, filterCount, matchesFilters, placeAirports, SortField, withDefaults, type Filters } from '../components/RouteFilters';
 import { linkHandler } from '../router';
 import { aircraftById, aircraftLabel } from '../lib/aircraft';
 import { formatDistance, formatDuration, blockMinutes } from '../lib/geo';
@@ -17,7 +17,7 @@ import { aircraftMix, routeStats, servicesFor, weeklyFlights, weeklySeats } from
 export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
   // Back to this page restores the list as it was (filters, open route, sort, rows loaded, scroll).
   const mem = usePageMemory<{ f: Filters; selectedId: string | null; focus: string | null; sort: SortState; shown: number }>('view');
-  const [f, setF] = useState<Filters>(mem.restored?.f ?? EMPTY_FILTERS);
+  const [f, setF] = useState<Filters>(() => withDefaults(mem.restored?.f));
   const [selectedId, setSelectedId] = useState<string | null>(mem.restored?.selectedId ?? null);
   const [focus, setFocus] = useState<string | null>(mem.restored?.focus ?? null);
   const mobile = useMobile();
@@ -66,7 +66,7 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
   const rowLimit = useRowLimit(listRows.length, `${JSON.stringify(f)}|${focus}|${vSort.sort?.key}|${vSort.sort?.dir}`, selIndex, mem.restored?.shown);
   useEffect(() => mem.remember({ f, selectedId, focus, sort: vSort.sort, shown: rowLimit.shown }), [f, selectedId, focus, vSort.sort, rowLimit.shown]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const fitKey = `${f.origins.join()}|${f.dests.join()}|${f.countries.join()}|${f.aircraft.join()}|${f.hauls.join()}|${f.minDist}|${f.maxDist}`;
+  const fitKey = `${f.places.join()}|${f.countries.join()}|${f.aircraft.join()}|${f.hauls.join()}|${f.minDist}|${f.maxDist}`;
 
   const nFilters = filterCount(f);
   const timetable = (route: Airline['routes'][number]) => (
@@ -109,7 +109,7 @@ export function ViewMode({ airline, db }: { airline: Airline; db: AirportDb }) {
           color={airline.color}
           units={airline.units}
           selectedId={selectedId}
-          highlightAirports={[...f.origins, ...f.dests]}
+          highlightAirports={placeAirports(f, db)}
           onSelectRoute={(id) => {
             setSelectedId(id);
             requestAnimationFrame(() => document.getElementById(`vr-${id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
