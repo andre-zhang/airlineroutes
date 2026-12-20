@@ -1,7 +1,7 @@
 import type { AirportDb } from './airports';
 import type { Route } from './types';
 
-/** IATA metropolitan-area codes (only those that aren't also an airport's own code). */
+/** Metropolitan-area codes: IATA's where it has one that isn't also an airport's code. */
 const METROS: Record<string, { city: string; airports: string[] }> = {
   BJS: { city: 'Beijing', airports: ['PEK', 'PKX', 'NAY'] },
   NYC: { city: 'New York', airports: ['JFK', 'EWR', 'LGA'] },
@@ -27,6 +27,18 @@ const METROS: Record<string, { city: string; airports: string[] }> = {
   JKT: { city: 'Jakarta', airports: ['CGK', 'HLP'] },
   REK: { city: 'Reykjavík', airports: ['KEF', 'RKV'] },
   TCI: { city: 'Tenerife', airports: ['TFN', 'TFS'] },
+  // These cities' real codes are also an airport's (SHA is Hongqiao), so they get a made-up one.
+  SHG: { city: 'Shanghai', airports: ['PVG', 'SHA'] },
+  BKG: { city: 'Bangkok', airports: ['BKK', 'DMK'] },
+  ISX: { city: 'Istanbul', airports: ['IST', 'SAW'] },
+  TPX: { city: 'Taipei', airports: ['TPE', 'TSA'] },
+  DBX: { city: 'Dubai', airports: ['DXB', 'DWC'] },
+  KUX: { city: 'Kuala Lumpur', airports: ['KUL', 'SZB'] },
+  CDX: { city: 'Chengdu', airports: ['TFU', 'CTU'] },
+  MXC: { city: 'Mexico City', airports: ['MEX', 'NLU'] },
+  HOX: { city: 'Houston', airports: ['IAH', 'HOU'] },
+  DFX: { city: 'Dallas', airports: ['DFW', 'DAL'] },
+  THX: { city: 'Tehran', airports: ['IKA', 'THR'] },
 };
 
 export interface Metro {

@@ -239,3 +239,12 @@ describe('metros', async () => {
     expect(got[0].routes.map((x) => (x as { id: string }).id).sort()).toEqual(['a', 'b', 'c']);
   });
 });
+
+describe('made-up metro codes', async () => {
+  const { metro, metroOf } = await import('./metros');
+  it('groups cities whose real code is an airport', () => {
+    expect(metro('SHG', db)?.airports).toEqual(['PVG', 'SHA']);
+    expect(metroOf('SHA', db)?.code).toBe('SHG');
+    expect(metro('SHA', db)).toBeNull();
+  });
+});
