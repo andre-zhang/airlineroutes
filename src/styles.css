@@ -1960,6 +1960,9 @@ table.fleet-needed tr.click-row.on td {
   .board th.b-gate {
     width: 40px;
   }
+  .board th.b-at {
+    width: 44px;
+  }
   .board th.b-status {
     width: 76px;
   }
@@ -2277,6 +2280,33 @@ table.copy-list tr.far td:first-child {
 }
 table.copy-list td:first-child {
   white-space: nowrap;
+}
+.metro-aps {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+  display: grid;
+  gap: 4px;
+}
+.metro-aps li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  background: var(--bg-alt);
+}
+.metro-aps li.none {
+  opacity: 0.6;
+}
+.metro-aps li > span {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.metro-aps b {
+  margin-right: 6px;
+}
+.airports .metro-row td:first-child a {
+  font-weight: 700;
 }
 .ap-stats {
   display: grid;

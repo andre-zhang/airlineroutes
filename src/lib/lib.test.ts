@@ -220,3 +220,22 @@ describe('save diffs', () => {
     expect(d.routes!.order).toEqual(['a', 'c']);
   });
 });
+
+describe('metros', async () => {
+  const { metro, metroOf, servedMetros } = await import('./metros');
+  it('groups airports under a city code that is not itself an airport', () => {
+    expect(metro('NYC', db)?.airports).toEqual(['JFK', 'EWR', 'LGA']);
+    expect(metro('JFK', db)).toBeNull();
+    expect(metroOf('LGW', db)?.code).toBe('LON');
+    expect(metroOf('YVR', db)).toBeNull();
+  });
+  it('lists a metro once two of its airports are served, each route once', () => {
+    const r = (id: string, from: string, to: string) => ({ id, from, to }) as never;
+    const routes = [r('a', 'JFK', 'LHR'), r('b', 'LGA', 'ORD'), r('c', 'JFK', 'LGA')];
+    const served = new Map<string, never[]>();
+    for (const x of routes) for (const c of [(x as { from: string }).from, (x as { to: string }).to]) served.set(c, [...(served.get(c) || []), x]);
+    const got = servedMetros(db, served);
+    expect(got.map((g) => g.metro.code)).toEqual(['NYC']);
+    expect(got[0].routes.map((x) => (x as { id: string }).id).sort()).toEqual(['a', 'b', 'c']);
+  });
+});

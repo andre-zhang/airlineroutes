@@ -8,6 +8,7 @@ import { backHandler, linkHandler, navigate } from '../router';
 import { Board } from './Board';
 import { AirportLink } from '../components/AirportLink';
 import { useSort } from '../lib/useSort';
+import { metro, metroOf, metroRoutes, servedMetros, type Metro } from '../lib/metros';
 
 export function AirportsTab({ airline, db, update, code }: { airline: Airline; db: AirportDb; update: Update; code?: string }) {
   const served = useMemo(() => {
@@ -15,27 +16,43 @@ export function AirportsTab({ airline, db, update, code }: { airline: Airline; d
     for (const r of airline.routes) for (const c of [r.from, r.to]) m.set(c, [...(m.get(c) || []), r]);
     return m;
   }, [airline.routes]);
-  if (code && db.byCode.has(code.toUpperCase())) return <AirportPage airline={airline} db={db} update={update} code={code.toUpperCase()} routes={served.get(code.toUpperCase()) || []} />;
+  const up = code?.toUpperCase() || '';
+  const m = useMemo(() => (up ? metro(up, db) : null), [up, db]);
+  const mRoutes = useMemo(() => (m ? metroRoutes(m, served) : []), [m, served]);
+  if (up && db.byCode.has(up)) return <AirportPage airline={airline} db={db} update={update} code={up} routes={served.get(up) || []} />;
+  if (m) return <AirportPage airline={airline} db={db} update={update} code={up} metro={m} served={served} routes={mRoutes} />;
   return <AirportList airline={airline} db={db} served={served} />;
 }
 
 function AirportList({ airline, db, served }: { airline: Airline; db: AirportDb; served: Map<string, Route[]> }) {
   const [q, setQ] = useState('');
-  const rows = [...served.keys()]
-    .map((c) => db.byCode.get(c))
-    .filter((a) => !!a)
-    .map((a) => a!)
-    .filter((a) => {
-      const t = q.trim().toLowerCase();
-      return !t || `${a.iata} ${a.name} ${a.city} ${a.countryName}`.toLowerCase().includes(t);
-    })
-    .sort((a, b) => (served.get(b.iata)!.length - served.get(a.iata)!.length) || a.iata.localeCompare(b.iata));
+  type Row = { iata: string; city: string; name: string; countryName: string; keywords: string; n: number; metro?: boolean };
+  const all = useMemo<Row[]>(() => {
+    const aps = [...served.keys()]
+      .map((c) => db.byCode.get(c))
+      .filter((a) => !!a)
+      .map((a) => ({ iata: a!.iata, city: a!.city, name: a!.name, countryName: a!.countryName, keywords: a!.keywords, n: served.get(a!.iata)!.length }));
+    const metros = servedMetros(db, served).map(({ metro: m, routes }) => ({
+      iata: m.code,
+      city: m.city,
+      name: m.airports.filter((c) => served.has(c)).join(', '),
+      countryName: m.countryName,
+      keywords: '',
+      n: routes.length,
+      metro: true,
+    }));
+    return [...metros, ...aps];
+  }, [db, served]);
+  const t = q.trim().toLowerCase();
+  const rows = all
+    .filter((a) => !t || `${a.iata} ${a.name} ${a.city} ${a.countryName}`.toLowerCase().includes(t))
+    .sort((a, b) => b.n - a.n || a.iata.localeCompare(b.iata));
   const apSort = useSort(rows, {
     code: (a) => a.iata,
     display: (a) => a.city || a.name,
     airport: (a) => a.name,
     country: (a) => a.countryName,
-    routes: (a) => served.get(a.iata)!.length,
+    routes: (a) => a.n,
   });
   return (
     <div className="page airports-page">
@@ -57,7 +74,7 @@ function AirportList({ airline, db, served }: { airline: Airline; db: AirportDb;
             {apSort.sorted.map((a) => {
               const to = `/${airline.slug}/airports/${a.iata}`;
               return (
-                <tr key={a.iata} className="click-row" onClick={() => navigate(to)}>
+                <tr key={a.iata} className={a.metro ? 'click-row metro-row' : 'click-row'} onClick={() => navigate(to)}>
                   <td className="mono">
                     <a href={to} onClick={(e) => { e.stopPropagation(); linkHandler(to)(e); }}>
                       {a.iata}
@@ -69,7 +86,7 @@ function AirportList({ airline, db, served }: { airline: Airline; db: AirportDb;
                   </td>
                   <td className="m-hide">{a.name}</td>
                   <td className="m-hide">{a.countryName}</td>
-                  <td className="num m-hide">{served.get(a.iata)!.length}</td>
+                  <td className="num m-hide">{a.n}</td>
                 </tr>
               );
             })}
@@ -80,9 +97,11 @@ function AirportList({ airline, db, served }: { airline: Airline; db: AirportDb;
   );
 }
 
-function AirportPage({ airline, db, update, code, routes }: { airline: Airline; db: AirportDb; update: Update; code: string; routes: Route[] }) {
-  const a = db.byCode.get(code)!;
+function AirportPage({ airline, db, update, code, routes, metro: m, served }: { airline: Airline; db: AirportDb; update: Update; code: string; routes: Route[]; metro?: Metro; served?: Map<string, Route[]> }) {
+  const a = db.byCode.get(m ? m.airports[0] : code)!;
   const orig = (db.original || db).byCode.get(code)!;
+  const here = useMemo(() => new Set(m ? m.airports : [code]), [m, code]);
+  const partOf = m ? null : metroOf(code, db);
   const own = airline.airportNames?.[code] || {};
   const setName = (v: string) =>
     update((x) => {
@@ -94,12 +113,8 @@ function AirportPage({ airline, db, update, code, routes }: { airline: Airline; 
     });
   const base = `/${airline.slug}`;
   const [renaming, setRenaming] = useState(false);
-  const sorted = [...routes].sort((x, y) => {
-    const ox = x.from === code ? x.to : x.from;
-    const oy = y.from === code ? y.to : y.from;
-    return ox.localeCompare(oy);
-  });
-  const other = (r: Route) => (r.from === code ? r.to : r.from);
+  const other = (r: Route) => (here.has(r.from) ? r.to : r.from);
+  const sorted = [...routes].sort((x, y) => other(x).localeCompare(other(y)));
   const rSort = useSort(sorted, {
     route: (r) => `${r.from}${r.to}`,
     other: (r) => db.byCode.get(other(r))?.city || other(r),
@@ -116,17 +131,45 @@ function AirportPage({ airline, db, update, code, routes }: { airline: Airline; 
       </p>
       <div className="airport-head">
         <h1>
-          <span className="mono">{code}</span> {a.city}
+          <span className="mono">{code}</span> {m ? m.city : a.city}
         </h1>
-        <button type="button" className="small" aria-expanded={renaming} onClick={() => setRenaming(!renaming)}>
+        {!m && <button type="button" className="small" aria-expanded={renaming} onClick={() => setRenaming(!renaming)}>
           {renaming ? 'Done' : 'Rename'}
-        </button>
+        </button>}
       </div>
-      <div className="muted">
-        {a.name}
-        <br />
-        {a.countryName}
-      </div>
+      {m ? (
+        <>
+          <div className="muted">{m.countryName}</div>
+          <ul className="metro-aps">
+            {m.airports.map((c) => {
+              const x = db.byCode.get(c)!;
+              const n = served!.get(c)?.length || 0;
+              return (
+                <li key={c} className={n ? '' : 'none'}>
+                  <AirportLink slug={airline.slug} code={c}>
+                    <b className="mono">{c}</b> {x.name}
+                  </AirportLink>
+                  <span>{n ? `${n} route${n === 1 ? '' : 's'}` : 'No routes'}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      ) : (
+        <div className="muted">
+          {a.name}
+          <br />
+          {a.countryName}
+          {partOf && (
+            <>
+              <br />
+              <AirportLink slug={airline.slug} code={partOf.code}>
+                {partOf.city} area <span className="mono">{partOf.code}</span>
+              </AirportLink>
+            </>
+          )}
+        </div>
+      )}
       {renaming && (
         <div className="airport-fields">
           <label>
@@ -143,9 +186,9 @@ function AirportPage({ airline, db, update, code, routes }: { airline: Airline; 
         </div>
       )}
 
-      {routes.length > 0 && <AirportStats airline={airline} db={db} code={code} routes={routes} />}
+      {routes.length > 0 && <AirportStats airline={airline} db={db} here={here} routes={routes} />}
 
-      {routes.length > 0 && <Board airline={airline} db={db} code={code} />}
+      {routes.length > 0 && <Board airline={airline} db={db} code={code} metro={m} />}
 
       <h2>Routes ({routes.length})</h2>
       {routes.length === 0 ? (
@@ -191,21 +234,23 @@ function AirportPage({ airline, db, update, code, routes }: { airline: Airline; 
 }
 
 /** Departures from this airport: averages over the year (seasonal flights count for their months), plus the busiest season. */
-function AirportStats({ airline, db, code, routes }: { airline: Airline; db: AirportDb; code: string; routes: Route[] }) {
+function AirportStats({ airline, db, here, routes }: { airline: Airline; db: AirportDb; here: Set<string>; routes: Route[] }) {
   const st = useMemo(() => {
     const months = Array.from({ length: 12 }, () => ({ flights: 0, seats: 0 }));
     const types = new Set<string>();
     const countries = new Set<string>();
     for (const r of routes) {
-      const to = r.from === code ? r.to : r.from;
+      const to = here.has(r.from) ? r.to : r.from;
       const o = db.byCode.get(to);
       if (o) countries.add(o.country);
+      // A route within a metro leaves it both ways.
+      const legs = here.has(r.from) && here.has(r.to) ? 2 : 1;
       for (let m = 1; m <= 12; m++) {
         // Every route is a round trip: its flights each way leave here once.
         const on = [r.base, ...r.supplements.filter((s) => airline.seasons.find((x) => x.id === s.seasonId)?.months.includes(m))];
         for (const s of on) {
-          months[m - 1].flights += weeklyFlights(s);
-          months[m - 1].seats += weeklySeats(s, airline, r);
+          months[m - 1].flights += legs * weeklyFlights(s);
+          months[m - 1].seats += legs * weeklySeats(s, airline, r);
           for (const id of s.runs) if (id) types.add(id);
         }
       }
@@ -213,7 +258,7 @@ function AirportStats({ airline, db, code, routes }: { airline: Airline; db: Air
     const avg = (k: 'flights' | 'seats') => months.reduce((n, x) => n + x[k], 0) / 12 / 7;
     const peakM = months.reduce((b, x, i) => (x.flights > months[b].flights ? i : b), 0);
     return { deps: avg('flights'), seats: avg('seats'), peak: months[peakM].flights / 7, peakSeason: airline.seasons.find((s) => s.months.includes(peakM + 1)), countries: countries.size, types: types.size };
-  }, [airline, db, code, routes]);
+  }, [airline, db, here, routes]);
   const round = (n: number) => Math.round(n).toLocaleString();
   return (
     <div className="ap-stats">
