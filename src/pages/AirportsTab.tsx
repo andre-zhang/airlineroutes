@@ -198,46 +198,42 @@ function AirportPage({ airline, db, update, code, routes, metro: m, served }: { 
           ← Back
         </a>
       </p>
-      <div className="airport-head">
-        <h1>
-          <span className="mono">{code}</span> {m ? m.city : a.city}
-        </h1>
-        {!m && <button type="button" className="small" aria-expanded={renaming} onClick={() => setRenaming(!renaming)}>
-          {renaming ? 'Done' : 'Rename'}
-        </button>}
-      </div>
-      {m ? (
-        <>
-          <div className="muted">{m.countryName}</div>
-          <ul className="metro-aps">
-            {m.airports.map((c) => {
-              const x = db.byCode.get(c)!;
-              const n = served!.get(c)?.length || 0;
-              return (
-                <li key={c} className={n ? '' : 'none'}>
-                  <AirportLink slug={airline.slug} code={c}>
-                    <b className="mono">{c}</b> {x.name}
-                  </AirportLink>
-                  <span>{n ? `${n} route${n === 1 ? '' : 's'}` : 'No routes'}</span>
-                </li>
-              );
-            })}
-          </ul>
-        </>
-      ) : (
-        <div className="muted">
-          {a.name}
-          <br />
-          {a.countryName}
-          {partOf && (
-            <>
-              <br />
-              <AirportLink slug={airline.slug} code={partOf.code}>
-                {partOf.city} area <span className="mono">{partOf.code}</span>
-              </AirportLink>
-            </>
+      <header className="ap-hero">
+        <div className="airport-head">
+          <span className="ap-code mono">{code}</span>
+          {!m && (
+            <button type="button" className="small" aria-expanded={renaming} onClick={() => setRenaming(!renaming)}>
+              {renaming ? 'Done' : 'Rename'}
+            </button>
           )}
         </div>
+        <h1>{m ? m.city : a.city}</h1>
+        <div className="ap-sub">
+          {!m && <div>{a.name}</div>}
+          <div>{m ? m.countryName : a.countryName}</div>
+        </div>
+        {partOf && (
+          <AirportLink slug={airline.slug} code={partOf.code} className="ap-metro">
+            <b className="mono">{partOf.code}</b> {partOf.city} area ›
+          </AirportLink>
+        )}
+      </header>
+      {m && (
+        <ul className="metro-aps">
+          {m.airports.map((c) => {
+            const x = db.byCode.get(c)!;
+            const n = served!.get(c)?.length || 0;
+            return (
+              <li key={c} className={n ? '' : 'none'}>
+                <AirportLink slug={airline.slug} code={c}>
+                  <b className="mono">{c}</b>
+                  <span className="ma-name">{x.name}</span>
+                </AirportLink>
+                <span className="ma-n">{n ? `${n} route${n === 1 ? '' : 's'}` : 'No routes'}</span>
+              </li>
+            );
+          })}
+        </ul>
       )}
       {renaming && (
         <div className="airport-fields">
@@ -331,11 +327,7 @@ function AirportStats({ airline, db, here, routes }: { airline: Airline; db: Air
   const round = (n: number) => Math.round(n).toLocaleString();
   return (
     <div className="ap-stats">
-      <div>
-        <b>{routes.length}</b>
-        <span>Routes</span>
-      </div>
-      <div>
+      <div className="lead">
         <b>{round(st.deps)}</b>
         <span>Departures a day</span>
         {Math.round(st.peak) > Math.round(st.deps) && (
@@ -344,9 +336,13 @@ function AirportStats({ airline, db, here, routes }: { airline: Airline; db: Air
           </small>
         )}
       </div>
-      <div>
+      <div className="lead">
         <b>{round(st.seats)}</b>
         <span>Seats a day</span>
+      </div>
+      <div>
+        <b>{routes.length}</b>
+        <span>Routes</span>
       </div>
       <div>
         <b>{st.countries}</b>

@@ -175,7 +175,7 @@ export function Board({ airline, db, code, metro }: { airline: Airline; db: Airp
                             </span>
                             {/* Phones: one cell, which of this city's airports, then the other city. */}
                             <span className="m-only">
-                              <span className="mono">{at}</span> {o?.city || o?.name}
+                              <span className="mono">{at}</span> {o?.city || o?.name} <span className="dim">{other}</span>
                             </span>
                           </>
                         ) : (

@@ -534,8 +534,8 @@ await check('departure board, arrivals and flight page', async () => {
   assert.equal(await page.getByLabel('Display name').count(), 0); // renaming is behind a button
   // Airport stats: routes, departures a day (and the busiest season), seats, countries, aircraft types.
   const stats = await page.locator('.ap-stats').innerText();
-  assert.match(stats, /^9\s*Routes/);
-  assert.match(stats, /\d+\s*Departures a day\s*12 in Summer/);
+  assert.match(stats, /^\d+\s*Departures a day\s*12 in Summer/);
+  assert.match(stats, /\b9\s*Routes/);
   assert.match(stats, /Seats a day/);
   assert.doesNotMatch(stats, /Busiest|Longest/);
   assert.equal(await page.locator('.board-more').count(), 0); // short days show every flight
@@ -841,11 +841,11 @@ await check('airports: rename, links both ways', async () => {
   await page.locator('.airport-page').waitFor();
   assert.equal(await page.locator('.editor-panel').count(), 0);
   // Rename the display name only: the real airport name stays.
-  const realName = await page.locator('.airport-page > .muted').innerText();
+  const realName = await page.locator('.ap-sub').innerText();
   await page.getByRole('button', { name: 'Rename' }).click();
   await page.getByLabel('Display name').fill('Tokyo Bay');
   await page.locator('.airport-page h1', { hasText: 'Tokyo Bay' }).waitFor();
-  assert.equal(await page.locator('.airport-page > .muted').innerText(), realName);
+  assert.equal(await page.locator('.ap-sub').innerText(), realName);
   assert.match(realName, /Haneda/);
   await saved();
   const saved1 = (await api('northwind-air')).airportNames;
