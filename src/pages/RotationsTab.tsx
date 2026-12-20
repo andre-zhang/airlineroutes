@@ -11,7 +11,7 @@ const fleetLabel = (key: string) => {
 import { MONTHS } from '../lib/schedule';
 import { addDays, DAYS, formatStamp, hhmm, mod, offsetOnDate } from '../lib/time';
 import { airlineCode, homeZone } from '../lib/timetable';
-import { MAX_WINDOW, peakMonth, retimeWindow, rotationSignature, rotationWeek, weekInstances } from '../lib/rotations';
+import { MAX_WINDOW, peakMonth, retimeWindow, rotationSignature, rotationWeek, savedPlan, weekInstances } from '../lib/rotations';
 import type { Airline, RotationAircraft } from '../lib/types';
 import type { Update } from './AirlinePage';
 import { linkHandler, navigate } from '../router';
@@ -26,7 +26,7 @@ const WEEK = 7 * 1440;
 type Inst = ReturnType<typeof weekInstances>[number];
 
 export function RotationsTab({ airline, db, update }: { airline: Airline; db: AirportDb; update: Update }) {
-  const snap = airline.rotations;
+  const snap = useMemo(() => savedPlan(airline, db), [airline, db]);
   const [month, setMonth] = useState(() => snap?.month || peakMonth(airline));
   const [busy, setBusy] = useState(false);
   const [scale, setScale] = useState<number>(() => (isMobile() ? 0 : -1)); // -1 week, 0-6 a single day (phones start on a day)

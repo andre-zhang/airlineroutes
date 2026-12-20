@@ -34,7 +34,7 @@ export const api = {
     req<Airline>('PUT', `/api/airlines/${encodeURIComponent(slug)}`, airline, keepalive),
   /** Send only what changed; the server merges it into its latest copy. */
   patch: (slug: string, body: AirlinePatch, keepalive = false) =>
-    req<{ rev: number; updatedAt: string; airline?: Airline }>('PATCH', `/api/airlines/${encodeURIComponent(slug)}`, body, keepalive),
+    req<{ rev: number; updatedAt: string; airline?: Airline; foreign?: boolean }>('PATCH', `/api/airlines/${encodeURIComponent(slug)}`, body, keepalive),
   rev: (slug: string) => req<{ rev: number; updatedAt: string }>('GET', `/api/airlines/${encodeURIComponent(slug)}/rev`),
   remove: (slug: string) => req<void>('DELETE', `/api/airlines/${encodeURIComponent(slug)}`),
 };

@@ -23,6 +23,11 @@ export function diffAirline(base: Airline, next: Airline, rev: number): AirlineP
   for (const k of new Set([...Object.keys(b), ...Object.keys(n)])) {
     if (FIXED.has(k) || b[k] === n[k]) continue;
     set[k] = n[k] === undefined ? null : n[k];
+    // The aircraft list is rebuilt from the schedule on each device; save only the plan's header.
+    if (k === 'rotations' && n[k] && typeof n[k] === 'object' && 'aircraft' in (n[k] as object)) {
+      const { aircraft: _drop, ...head } = n[k] as Record<string, unknown>; // eslint-disable-line @typescript-eslint/no-unused-vars
+      set[k] = head;
+    }
   }
   let routes: AirlinePatch['routes'];
   if (base.routes !== next.routes) {

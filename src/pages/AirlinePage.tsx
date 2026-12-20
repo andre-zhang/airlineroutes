@@ -114,7 +114,7 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
       rev.current = res.rev;
       retry.current = 0;
       setSaveError('');
-      if (res.airline) stale.current = true; // someone else saved in between: their changes are merged in
+      if (res.foreign || res.airline) stale.current = true; // someone else saved in between: their changes are merged in
       if (!dirty.current) {
         setSave('saved');
         if (stale.current) {

@@ -642,7 +642,7 @@ export function planFor(airline: Airline, db: AirportDb, month: number): Rotatio
   const snap = airline.rotations;
   if (!snap || snap.signature !== rotationSignature(airline)) return undefined;
   const key = seasonsIn(airline, month);
-  if (key === seasonsIn(airline, snap.month)) return snap;
+  if (key === seasonsIn(airline, snap.month)) return savedPlan(airline, db);
   let byKey = planCache.get(airline);
   if (!byKey) planCache.set(airline, (byKey = new Map()));
   let plan = byKey.get(key);
@@ -652,6 +652,22 @@ export function planFor(airline: Airline, db: AirportDb, month: number): Rotatio
     for (let m = 1; m <= 12; m++) if (seasonsIn(airline, m) === key) { first = m; break; }
     byKey.set(key, (plan = buildRotations(airline, db, first)));
   }
+  return plan;
+}
+
+const savedCache = new WeakMap<Airline, RotationSnapshot>();
+/**
+ * The plan for the month Update was run for, with every aircraft's week.
+ * Only the header is stored (the full list is most of an airline's size);
+ * the aircraft are rebuilt from the schedule, which gives the same plan, tails
+ * included. If the schedule has changed since, it is today's schedule's plan.
+ */
+export function savedPlan(airline: Airline, db: AirportDb): RotationSnapshot | undefined {
+  const snap = airline.rotations;
+  if (!snap) return undefined;
+  if (snap.aircraft) return snap as RotationSnapshot;
+  let plan = savedCache.get(airline);
+  if (!plan) savedCache.set(airline, (plan = { ...buildRotations(airline, db, snap.month), generatedAt: snap.generatedAt, signature: snap.signature }));
   return plan;
 }
 

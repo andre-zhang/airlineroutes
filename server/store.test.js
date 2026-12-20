@@ -2,7 +2,7 @@ import { describe, expect, it, afterAll } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createFileStore, createPgStore } from './store.js';
+import { applyPatch, createFileStore, createPgStore } from './store.js';
 
 const backends = [['files', () => createFileStore(mkdtempSync(path.join(tmpdir(), 'ar-store-')))]];
 if (process.env.TEST_DATABASE_URL) {
@@ -98,6 +98,38 @@ describe.each(backends)('%s store', (_name, make) => {
     expect((await store.patch('patchy', { base: 0, set: { name: '' } })).status).toBe(400);
     expect((await store.patch('patchy', { base: 0, routes: { upsert: 'x' } })).status).toBe(400);
     expect((await store.patch('nope', { base: 0, set: {} })).status).toBe(404);
+  });
+
+  it('applies random patches exactly as applyPatch does, and keeps no aircraft plan', async () => {
+    await store.create({ name: 'Fuzz' });
+    const rng = (() => { let x = 7; return () => ((x = (x * 1103515245 + 12345) % 2147483648) / 2147483648); })();
+    const pick = (a) => a[Math.floor(rng() * a.length)];
+    const ids = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+    const r = (id) => ({ id, from: 'YYZ', to: id, base: { count: 1 + Math.floor(rng() * 5), per: 'day', runs: [] }, supplements: [] });
+    let mirror = await store.get('fuzz');
+    for (let i = 0; i < 60; i++) {
+      const cur = mirror.routes.map((x) => x.id);
+      const order = [...new Set([...cur.filter(() => rng() > 0.2), ...ids.filter(() => rng() > 0.7)])].sort(() => rng() - 0.5);
+      const body = {
+        base: rng() > 0.3 ? mirror.rev || 0 : 999,
+        set: {
+          ...(rng() > 0.5 ? { color: pick(['#111', '#222', '#333']) } : {}),
+          ...(rng() > 0.7 ? { retime: rng() > 0.5 ? null : { A: { 'base|0': { dep: 5 } } } } : {}),
+          ...(rng() > 0.8 ? { rotations: { month: 7, signature: 's', aircraft: [{ tail: 'X' }] } } : {}),
+          ...(rng() > 0.9 ? { slug: 'nope', rev: 1 } : {}),
+        },
+        ...(rng() > 0.3 ? { routes: { upsert: ids.filter(() => rng() > 0.6).map(r), remove: ids.filter(() => rng() > 0.85), order } } : {}),
+      };
+      const want = applyPatch(mirror, body);
+      const got = await store.patch('fuzz', body);
+      expect(got.foreign).toBe(want.foreign);
+      mirror = want.airline;
+      if (mirror.rotations) mirror = { ...mirror, rotations: (({ aircraft: _a, ...h }) => h)(mirror.rotations) };
+      const stored = await store.get('fuzz');
+      expect({ ...stored, updatedAt: 0 }).toEqual({ ...mirror, updatedAt: 0 });
+      mirror = stored;
+    }
+    expect(mirror.routes.length).toBeGreaterThan(0);
   });
 
   it('deletes', async () => {

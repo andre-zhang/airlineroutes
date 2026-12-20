@@ -607,7 +607,13 @@ await check('rotations: built only on Update', async () => {
   assert.ok(tails.every((t) => /^G-[A-Z]{4}$/.test(t)), tails.join());
   await saved();
   const a = await api('northwind-air');
-  assert.equal(a.rotations.aircraft.length, total);
+  // Only the plan's header is saved; each device rebuilds the aircraft from the schedule.
+  assert.equal(a.rotations.aircraft, undefined);
+  assert.ok(a.rotations.signature && a.rotations.month);
+  await page.reload();
+  await page.locator('.gantt').waitFor();
+  assert.deepEqual(await page.locator('.g-label .mono').allInnerTexts(), tails);
+  assert.equal(await page.getByText(/Out of date/).count(), 0);
   // not an undoable edit (the page was reloaded just before, so history is empty)
   assert.ok(await page.getByRole('button', { name: 'Undo' }).isDisabled());
   await shot('rotations');

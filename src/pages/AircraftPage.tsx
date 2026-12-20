@@ -4,7 +4,7 @@ import { aircraftById, aircraftLabel } from '../lib/aircraft';
 import { cabinTotal } from '../lib/cabins';
 import { addDays, DAYS, hhmm, mod, nowIn, offsetOnDate, parseYmd, weekday, ymdString, type YMD } from '../lib/time';
 import { airlineCode, arrivalLocal, homeZone, operatesOn } from '../lib/timetable';
-import { aircraftByTail, planFor, plansStale, rotationWeek, weekInstances } from '../lib/rotations';
+import { aircraftByTail, planFor, plansStale, savedPlan, rotationWeek, weekInstances } from '../lib/rotations';
 import type { Airline } from '../lib/types';
 import { linkHandler, useSearch } from '../router';
 import { useSort } from '../lib/useSort';
@@ -33,7 +33,7 @@ export function AircraftPage({ airline, db, tail }: { airline: Airline; db: Airp
   const asked = parseYmd(new URLSearchParams(useSearch()).get('date') || '');
   const stale = plansStale(airline);
   const month = asked?.m ?? airline.rotations?.month ?? 1;
-  const snap = (!stale && planFor(airline, db, month)) || airline.rotations;
+  const snap = (!stale && planFor(airline, db, month)) || savedPlan(airline, db);
   const ac = aircraftByTail(snap, tail);
   const seasons = airline.seasons.filter((s) => s.months.includes(snap?.month ?? month));
 

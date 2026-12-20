@@ -54,7 +54,8 @@ export interface Airline {
   fleet: string[];
   seasons: Season[];
   routes: Route[];
-  rotations?: RotationSnapshot;
+  /** Older saves also carry the aircraft list; newer ones only the header. */
+  rotations?: RotationHead & { aircraft?: RotationAircraft[] };
   /** Optimiser shifts to generated times, minutes: retime[routeId][`${svcKey}|${run}`]. */
   retime?: Retime;
   /** How far Update may move generated departure times, either way, in minutes (default 60). */
@@ -90,12 +91,17 @@ export interface RotationAircraft {
   blockMinutes: number;
 }
 
-export interface RotationSnapshot {
+/** What Update saves: when, for which month, and the schedule it was made from. */
+export interface RotationHead {
   generatedAt: string;
   month: number;
   signature: string;
-  aircraft: RotationAircraft[];
   unassigned: number;
+}
+
+/** A full plan: every aircraft's week. Rebuilt from the schedule when needed, not stored. */
+export interface RotationSnapshot extends RotationHead {
+  aircraft: RotationAircraft[];
 }
 
 /** Optimiser changes per route, keyed `${svcKey}|${run}`: minutes moved, and whether the aircraft stays overnight at the far end. */

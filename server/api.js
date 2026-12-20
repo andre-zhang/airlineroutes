@@ -31,8 +31,8 @@ export function createApiApp(store) {
     const result = await store.patch(req.params.slug, req.body || {});
     if (result.error) return res.status(result.status).json({ error: result.error });
     const a = result.airline;
-    // The whole airline only when someone else changed it meanwhile.
-    res.json(result.foreign ? { rev: a.rev, updatedAt: a.updatedAt, airline: a } : { rev: a.rev, updatedAt: a.updatedAt });
+    // Someone else changed it meanwhile: say so, and the app fetches the merged copy.
+    res.json(result.foreign ? { rev: a.rev, updatedAt: a.updatedAt, foreign: true } : { rev: a.rev, updatedAt: a.updatedAt });
   }));
   // Cheap check for changes made elsewhere.
   api.get('/airlines/:slug/rev', h(async (req, res) => {

@@ -109,9 +109,49 @@ export function applyPatch(current, body) {
     for (const r of rs.upsert || []) if (r && r.id) take(r.id);
     next.routes = out;
   }
-  const m = merge(current, { ...next, slug: current.slug });
+  // The aircraft plan is rebuilt by the app from the schedule; only its header is kept.
+  if (next.rotations && typeof next.rotations === 'object' && 'aircraft' in next.rotations) {
+    const { aircraft: _drop, ...head } = next.rotations; // eslint-disable-line no-unused-vars
+    next.rotations = head;
+  }
+  // Merge onto `next` itself, so deleted fields stay deleted (it keeps current's createdAt and rev).
+  const m = merge(next, { slug: current.slug });
   if (m.error) return m;
   return { airline: m.airline, foreign: (current.rev || 0) !== body.base };
+}
+
+/**
+ * A patch checked and split for running inside the database: fields to set,
+ * fields to delete, and the route changes. Returns { error, status } or the parts.
+ */
+export function patchParts(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { status: 400, error: 'Invalid body' };
+  const set = body.set && typeof body.set === 'object' && !Array.isArray(body.set) ? body.set : {};
+  const fields = {};
+  const del = [];
+  for (const [k, v] of Object.entries(set)) {
+    if (FIXED.has(k)) continue;
+    if (v === null) del.push(k);
+    else fields[k] = v;
+  }
+  if ('name' in set && !String(set.name || '').trim()) return { status: 400, error: 'Name is required' };
+  for (const k of ['fleet', 'seasons', 'hubs']) {
+    if (k in set && !Array.isArray(set[k])) return { status: 400, error: `${k} must be an array` };
+  }
+  // The aircraft plan is rebuilt by the app from the schedule; only its header is kept.
+  if (fields.rotations && typeof fields.rotations === 'object') {
+    const { aircraft: _drop, ...head } = fields.rotations; // eslint-disable-line no-unused-vars
+    fields.rotations = head;
+  }
+  let routes = null;
+  const rs = body.routes;
+  if (rs && typeof rs === 'object') {
+    if (![rs.upsert || [], rs.remove || [], rs.order || []].every(Array.isArray)) return { status: 400, error: 'routes must be arrays' };
+    const ups = new Map();
+    for (const r of rs.upsert || []) if (r && r.id) ups.set(String(r.id), r); // the last copy of a route wins
+    routes = { upsert: [...ups.values()], remove: (rs.remove || []).map(String), order: (rs.order || []).map(String) };
+  }
+  return { fields, del, routes, base: body.base };
 }
 
 export function createStore(opts) {
@@ -278,7 +318,8 @@ export function createPgStore(databaseUrl) {
     },
     async get(slug) {
       if (!validSlug(slug)) return null;
-      const { rows } = await (await pool()).query('SELECT data FROM airlines WHERE slug = $1', [slug]);
+      // Rows from older versions still carry the aircraft plan: leave it in the database.
+      const { rows } = await (await pool()).query(`SELECT data #- '{rotations,aircraft}' AS data FROM airlines WHERE slug = $1`, [slug]);
       return rows[0]?.data ?? null;
     },
     async create(body) {
@@ -295,7 +336,7 @@ export function createPgStore(databaseUrl) {
     save(slug, body) {
       if (!validSlug(slug)) return Promise.resolve({ status: 404, error: 'Not found' });
       return tx(async (db) => {
-        const { rows } = await db.query('SELECT data FROM airlines WHERE slug = $1 FOR UPDATE', [slug]);
+        const { rows } = await db.query(`SELECT data #- '{rotations,aircraft}' AS data FROM airlines WHERE slug = $1 FOR UPDATE`, [slug]);
         if (!rows.length) return { status: 404, error: 'Not found' };
         const m = merge(rows[0].data, body);
         if (m.error) return m;
@@ -303,16 +344,40 @@ export function createPgStore(databaseUrl) {
         return m;
       });
     },
-    patch(slug, body) {
-      if (!validSlug(slug)) return Promise.resolve({ status: 404, error: 'Not found' });
-      return tx(async (db) => {
-        const { rows } = await db.query('SELECT data FROM airlines WHERE slug = $1 FOR UPDATE', [slug]);
-        if (!rows.length) return { status: 404, error: 'Not found' };
-        const m = applyPatch(rows[0].data, body);
-        if (m.error) return m;
-        await db.query('UPDATE airlines SET data = $2, updated_at = now() WHERE slug = $1', [slug, m.airline]);
-        return m;
-      });
+    // Applied inside the database: the stored airline (hundreds of KB) is never
+    // read out, so a save costs about what was sent. Same result as applyPatch.
+    async patch(slug, body) {
+      if (!validSlug(slug)) return { status: 404, error: 'Not found' };
+      const p = patchParts(body);
+      if (p.error) return p;
+      const now = new Date().toISOString();
+      const { rows } = await (await pool()).query(
+        `WITH old AS (SELECT COALESCE((data->>'rev')::int, 0) AS rev FROM airlines WHERE slug = $1 FOR UPDATE)
+         UPDATE airlines a SET
+           data = jsonb_set(
+             ((a.data - $2::text[]) || $3::jsonb) #- '{rotations,aircraft}',
+             '{routes}',
+             CASE WHEN $4::boolean THEN (
+               SELECT COALESCE(jsonb_agg(m.r ORDER BY (o.pos IS NULL), o.pos, (m.cord IS NULL), m.cord, m.uord), '[]'::jsonb)
+                 FROM (
+                   SELECT COALESCE(u.r, c.r) AS r, COALESCE(c.r->>'id', u.r->>'id') AS id, c.ord AS cord, u.ord AS uord
+                     FROM (SELECT r, ord FROM jsonb_array_elements(a.data->'routes') WITH ORDINALITY t(r, ord)) c
+                     FULL JOIN (SELECT r, ord FROM jsonb_array_elements($5::jsonb) WITH ORDINALITY t(r, ord)) u
+                       ON c.r->>'id' = u.r->>'id'
+                 ) m
+                 LEFT JOIN (SELECT id, min(pos) AS pos FROM unnest($7::text[]) WITH ORDINALITY o(id, pos) GROUP BY id) o ON o.id = m.id
+                WHERE NOT (m.id = ANY($6::text[]))
+             ) ELSE a.data->'routes' END
+           ) || jsonb_build_object('rev', old.rev + 1, 'updatedAt', $8::text),
+           updated_at = now()
+         FROM old
+         WHERE a.slug = $1
+         RETURNING old.rev + 1 AS rev, old.rev AS "oldRev"`,
+        [slug, p.del, p.fields, !!p.routes, JSON.stringify(p.routes?.upsert || []), p.routes?.remove || [], p.routes?.order || [], now],
+      );
+      if (!rows.length) return { status: 404, error: 'Not found' };
+      const { rev, oldRev } = rows[0];
+      return { airline: { rev, updatedAt: now }, foreign: oldRev !== p.base };
     },
     async rev(slug) {
       if (!validSlug(slug)) return null;
