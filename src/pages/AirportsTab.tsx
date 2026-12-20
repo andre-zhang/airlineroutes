@@ -200,23 +200,29 @@ function AirportPage({ airline, db, update, code, routes, metro: m, served }: { 
       </p>
       <header className="ap-hero">
         <div className="airport-head">
-          <span className="ap-code mono">{code}</span>
+          <h1>
+            <span className="mono">{code}</span> {m ? m.city : a.city}
+          </h1>
           {!m && (
             <button type="button" className="small" aria-expanded={renaming} onClick={() => setRenaming(!renaming)}>
               {renaming ? 'Done' : 'Rename'}
             </button>
           )}
         </div>
-        <h1>{m ? m.city : a.city}</h1>
         <div className="ap-sub">
           {!m && <div>{a.name}</div>}
-          <div>{m ? m.countryName : a.countryName}</div>
+          <div>
+            {m ? m.countryName : a.countryName}
+            {partOf && (
+              <>
+                {', '}
+                <AirportLink slug={airline.slug} code={partOf.code}>
+                  {partOf.city} area ({partOf.code})
+                </AirportLink>
+              </>
+            )}
+          </div>
         </div>
-        {partOf && (
-          <AirportLink slug={airline.slug} code={partOf.code} className="ap-metro">
-            <b className="mono">{partOf.code}</b> {partOf.city} area ›
-          </AirportLink>
-        )}
       </header>
       {m && (
         <ul className="metro-aps">
@@ -325,33 +331,22 @@ function AirportStats({ airline, db, here, routes }: { airline: Airline; db: Air
     return { deps: avg('flights'), seats: avg('seats'), peak: months[peakM].flights / 7, peakSeason: airline.seasons.find((s) => s.months.includes(peakM + 1)), countries: countries.size, types: types.size };
   }, [airline, db, here, routes]);
   const round = (n: number) => Math.round(n).toLocaleString();
+  const peak = Math.round(st.peak) > Math.round(st.deps) ? ` (${round(st.peak)} in ${st.peakSeason?.name || 'peak'})` : '';
+  const rows: [string, string][] = [
+    ['Departures a day', round(st.deps) + peak],
+    ['Seats a day', round(st.seats)],
+    ['Routes', String(routes.length)],
+    ['Countries', String(st.countries)],
+    ['Aircraft types', String(st.types)],
+  ];
   return (
-    <div className="ap-stats">
-      <div className="lead">
-        <b>{round(st.deps)}</b>
-        <span>Departures a day</span>
-        {Math.round(st.peak) > Math.round(st.deps) && (
-          <small>
-            {round(st.peak)} in {st.peakSeason?.name || 'peak'}
-          </small>
-        )}
-      </div>
-      <div className="lead">
-        <b>{round(st.seats)}</b>
-        <span>Seats a day</span>
-      </div>
-      <div>
-        <b>{routes.length}</b>
-        <span>Routes</span>
-      </div>
-      <div>
-        <b>{st.countries}</b>
-        <span>Countries</span>
-      </div>
-      <div>
-        <b>{st.types}</b>
-        <span>Aircraft types</span>
-      </div>
-    </div>
+    <dl className="ap-stats">
+      {rows.map(([k, v]) => (
+        <div key={k}>
+          <dt>{k}</dt>
+          <dd>{v}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

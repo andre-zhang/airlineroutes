@@ -534,8 +534,8 @@ await check('departure board, arrivals and flight page', async () => {
   assert.equal(await page.getByLabel('Display name').count(), 0); // renaming is behind a button
   // Airport stats: routes, departures a day (and the busiest season), seats, countries, aircraft types.
   const stats = await page.locator('.ap-stats').innerText();
-  assert.match(stats, /^\d+\s*Departures a day\s*12 in Summer/);
-  assert.match(stats, /\b9\s*Routes/);
+  assert.match(stats, /^Departures a day\s*\d+ \(12 in Summer/);
+  assert.match(stats, /Routes\s*9\b/);
   assert.match(stats, /Seats a day/);
   assert.doesNotMatch(stats, /Busiest|Longest/);
   assert.equal(await page.locator('.board-more').count(), 0); // short days show every flight
