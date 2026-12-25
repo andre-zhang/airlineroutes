@@ -200,11 +200,13 @@ export function PickList({
 }
 
 /** The orders offered in the phone filters sheet. `dir` is the usual first direction. */
-export type SortChoice = 'cities' | 'route' | 'added' | 'weekly' | 'seats';
+export type SortChoice = 'cities' | 'route' | 'added' | 'distance' | 'block' | 'weekly' | 'seats';
 const SORT_CHOICES: { key: SortChoice; label: string; dir: 1 | -1; dirs: [string, string] }[] = [
   { key: 'cities', label: 'Airport name', dir: 1, dirs: ['A–Z', 'Z–A'] },
   { key: 'route', label: 'Airport code', dir: 1, dirs: ['A–Z', 'Z–A'] },
   { key: 'added', label: 'Date added', dir: -1, dirs: ['Oldest first', 'Newest first'] },
+  { key: 'distance', label: 'Distance', dir: -1, dirs: ['Shortest first', 'Longest first'] },
+  { key: 'block', label: 'Flight time', dir: -1, dirs: ['Shortest first', 'Longest first'] },
   { key: 'weekly', label: 'Daily trips', dir: -1, dirs: ['Fewest first', 'Most first'] },
   { key: 'seats', label: 'Daily seats', dir: -1, dirs: ['Fewest first', 'Most first'] },
 ];

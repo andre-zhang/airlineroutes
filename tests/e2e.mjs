@@ -441,7 +441,7 @@ await check('filter and sort the table', async () => {
   const top = await page.locator('tr.route-row td.strong').first().innerText();
   assert.match(top, /SYD/);
   // Editing a route doesn't move it; clicking a header sorts afresh.
-  await page.locator('th', { hasText: 'Each way' }).click(); // fewest flights first
+  await page.locator('th', { hasText: 'Trips' }).click(); // fewest flights first
   const names = page.locator('tr.route-row td.strong');
   const before = await names.allInnerTexts();
   const target = before[0];
@@ -449,7 +449,7 @@ await check('filter and sort the table', async () => {
   const ed = page.locator('.route-editor');
   for (let i = 0; i < 12; i++) await ed.getByRole('button', { name: 'More flights' }).first().click();
   assert.deepEqual(await names.allInnerTexts(), before);
-  await page.locator('th', { hasText: 'Each way' }).click(); // most flights first
+  await page.locator('th', { hasText: 'Trips' }).click(); // most flights first
   const after = await names.allInnerTexts();
   assert.notDeepEqual(after, before);
   assert.ok(after.indexOf(target) < after.length - 1, 'the edited route has more flights now, so it is no longer last');
@@ -1120,6 +1120,15 @@ await check('phone: view-first layout, editing behind menus', async () => {
   assert.notDeepEqual(most, byCode);
   await m.getByRole('button', { name: 'Fewest first' }).click();
   assert.notDeepEqual(await codesNow(), most);
+  // Distance and flight time: longest first, then shortest first.
+  for (const key of ['distance', 'block']) {
+    await m.getByLabel('Sort by').selectOption(key);
+    const longest = await codesNow();
+    assert.notDeepEqual(longest, byCode);
+    await m.getByRole('button', { name: 'Shortest first' }).click();
+    assert.deepEqual(await codesNow(), [...longest].reverse());
+  }
+  assert.deepEqual(await m.getByLabel('Sort by').locator('option').allInnerTexts(), ['Airport name', 'Airport code', 'Date added', 'Distance', 'Flight time', 'Daily trips', 'Daily seats']);
   await m.getByLabel('Sort by').selectOption('route');
   assert.deepEqual(await codesNow(), byCode);
   // Premium heavy only.

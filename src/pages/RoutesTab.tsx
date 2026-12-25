@@ -377,7 +377,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
                   {sortHeader('cities', 'Cities', 'm-hide')}
                   {sortHeader('distance', 'Distance', 'num m-hide')}
                   {sortHeader('block', 'Block', 'num m-hide')}
-                  {sortHeader('weekly', 'Each way')}
+                  {sortHeader('weekly', 'Trips')}
                   {sortHeader('aircraft', 'Aircraft')}
                   {sortHeader('seasonal', 'Seasonal', 'm-hide')}
                   {sortHeader('added', '#', 'num m-hide')}
