@@ -315,8 +315,21 @@ th.sortable:hover {
   cursor: grabbing;
 }
 .map-edit {
-  height: 46vh;
-  min-height: 320px;
+  height: var(--map-h);
+}
+/* Routes page: the map stays put under the top bar while the list scrolls. */
+.routes-page {
+  --top: 46px;
+  --map-h: max(46vh, 320px);
+}
+.routes-main > .map-edit {
+  position: sticky;
+  top: var(--top);
+  z-index: 5;
+}
+/* A row brought into view lands below the map, not under it. */
+.routes-page .route-row {
+  scroll-margin-top: calc(var(--top) + var(--map-h) + 48px);
 }
 .map .sphere {
   fill: #fbfbfa;
@@ -1875,9 +1888,9 @@ table.fleet-needed tr.click-row.on td {
   .routes-page {
     display: block;
   }
-  .map-edit {
-    height: 38vh;
-    min-height: 240px;
+  .routes-page {
+    --top: 88px; /* name row + tabs */
+    --map-h: max(34vh, 220px);
   }
   .table-head {
     flex-wrap: wrap;

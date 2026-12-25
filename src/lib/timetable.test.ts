@@ -203,7 +203,7 @@ describe('schedule optimiser', () => {
     }
     const util = after.aircraft.reduce((n, a) => n + a.blockMinutes, 0) / after.aircraft.length / 7 / 60;
     expect(util).toBeGreaterThan(10);
-  });
+  }, 20_000); // a real search: about 5 s, longer on a busy machine
 });
 
 describe('turnarounds and the repeating week', () => {
