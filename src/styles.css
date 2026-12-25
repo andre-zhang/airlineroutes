@@ -1599,7 +1599,6 @@ table.fleet-needed tr.click-row.on td {
   border-right: 1px solid #fff;
   font-size: 9px;
   line-height: 16px;
-  /* clip, not hidden: hidden would make the bar its own scroller and the sticky label stick inside it. */
   overflow: clip;
   text-align: left;
   white-space: nowrap;
@@ -1607,12 +1606,7 @@ table.fleet-needed tr.click-row.on td {
 .g-bar:hover:not(:disabled) {
   background: var(--brand);
 }
-/* The route stays readable when the bar's start is scrolled under the tail names. */
-.g-bar span {
-  position: sticky;
-  display: inline-block;
-  left: 214px;
-}
+/* Not sticky: hundreds of sticky labels made the browser re-layer the chart on every scroll frame. */
 .g-label .mono {
   flex: none;
   width: 62px;
@@ -2054,9 +2048,6 @@ table.fleet-needed tr.click-row.on td {
   }
   .gantt:not(.day) {
     min-width: 2400px;
-  }
-  .g-bar span {
-    left: 154px;
   }
 
   .editor-panel.sheet {

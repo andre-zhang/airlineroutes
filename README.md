@@ -22,7 +22,7 @@ Production: `npm run build && npm start`.
 
   The `airlines` table is created automatically. Existing JSON files are not imported.
 
-  To keep data transfer low (Neon's free plan allows 5 GB a month), a save sends only what changed and the database applies it, so nothing is read back; a load leaves out the aircraft-by-aircraft rotations plan, which each device works out again from the saved times (registrations can differ slightly between devices).
+  To keep data transfer low (Neon's free plan allows 5 GB a month), a save sends only what changed and the database applies it, so nothing is read back; a load leaves out the aircraft-by-aircraft rotations plan, which each device works out again from the saved times (registrations can differ slightly between devices) and keeps in the browser (IndexedDB) for that schedule, along with each route's generated times, so big airlines open quickly on the next visit. A new deploy starts that cache afresh.
 
 Each airline lives at `/<slug>`; `/<slug>/view` is the network view. Its Filters menu (period, from, to, country, aircraft, length) is the same one the Routes tab opens from its Filters button; a country matches a route at either end.
 

@@ -18,7 +18,7 @@ import { aircraftById } from './aircraft';
 import type { Airport, AirportDb } from './airports';
 import { airMinutes, bearing, BLOCK_BUFFER, climbAllowance, distanceKm, DEFAULT_CRUISE_KMH, TAXI_IN, TAXI_OUT } from './geo';
 import { aircraftMix, pairKey } from './schedule';
-import { mod, offsetOnDate, tzOffset, weekday, type YMD } from './time';
+import { mod, offsetOnDate, weekday, weeklyOffsets, type YMD } from './time';
 import type { Airline, Retime, Route, RunTime, Season, Service } from './types';
 
 // Reference date for choosing times (offsets matter only for the arrival hour).
@@ -188,10 +188,9 @@ function maxClockDiff(tzA: string, tzB: string): number {
   let s = diffCache.get(key);
   if (s === undefined) {
     s = -Infinity;
-    for (let w = 0; w < 53; w++) {
-      const t = Date.UTC(PLAN.y, 0, 1 + w * 7, 12);
-      s = Math.max(s, tzOffset(tzB, t) - tzOffset(tzA, t));
-    }
+    const a = weeklyOffsets(tzA, PLAN.y);
+    const b = weeklyOffsets(tzB, PLAN.y);
+    for (let w = 0; w < 53; w++) s = Math.max(s, b[w] - a[w]);
     diffCache.set(key, s);
   }
   return s;
@@ -215,10 +214,9 @@ function clockSkew(tzA: string, tzB: string): number {
   if (s === undefined) {
     const base = offsetOnDate(tzB, PLAN.y, PLAN.m, PLAN.d) - offsetOnDate(tzA, PLAN.y, PLAN.m, PLAN.d);
     s = 0;
-    for (let w = 0; w < 53; w++) {
-      const t = Date.UTC(PLAN.y, 0, 1 + w * 7, 12);
-      s = Math.max(s, tzOffset(tzB, t) - tzOffset(tzA, t) - base);
-    }
+    const a = weeklyOffsets(tzA, PLAN.y);
+    const b = weeklyOffsets(tzB, PLAN.y);
+    for (let w = 0; w < 53; w++) s = Math.max(s, b[w] - a[w] - base);
     skewCache.set(key, s);
   }
   return s;
@@ -256,26 +254,43 @@ export const gapFor = (n: number) => Math.max(15, Math.min(60, Math.floor(1140 /
 function pickSlots(ctx: Ctx, n: number, block: number, seed: string, taken: number[]): number[] {
   const chosen: number[] = [];
   const sigma = Math.max(45, Math.min(170, 1440 / (n + 2) / 1.6));
-  const base: number[] = [];
+  const gap = gapFor(n + taken.length);
+  const SLOTS = 288;
+  // Weights start from how good each 5-minute slot is, then every flight already
+  // placed pushes them down near it. Applied one flight at a time, in the same
+  // order as multiplying them all out for each pick, so the picks are identical.
+  const w = new Float64Array(SLOTS);
   // Nobody leaves between 02:00 and 05:00 local, however many runs there are.
-  for (let t = 0; t < 1440; t += 5) base.push(quiet(t) ? 0 : depScore(ctx, t, block));
+  for (let i = 0; i < SLOTS; i++) w[i] = quiet(i * 5) ? 0 : depScore(ctx, i * 5, block);
+  // Never right on top of another flight of the route: at least an hour apart (less on very busy routes).
+  const blocked = new Uint8Array(SLOTS);
+  const push = new Map<number, number>(); // by distance
+  const place = (c: number) => {
+    const cm = mod(c, 1440);
+    for (let i = 0; i < SLOTS; i++) {
+      const dd = Math.abs(i * 5 - cm); // as circ(i * 5, c)
+      const d = dd < 1440 - dd ? dd : 1440 - dd;
+      let f = push.get(d);
+      if (f === undefined) push.set(d, (f = 1 - 0.95 * Math.exp(-((d / sigma) ** 2))));
+      w[i] *= f;
+      if (d < gap) blocked[i] = 1;
+    }
+  };
+  for (const c of taken) place(c);
   for (let k = 0; k < n; k++) {
     const r = rng(hash(`${seed}|${k}`));
-    const others = [...taken, ...chosen];
-    const w = base.map((s, i) => {
-      let x = s;
-      for (const c of others) x *= 1 - 0.95 * Math.exp(-((circ(i * 5, c) / sigma) ** 2));
-      return x;
-    });
-    // Never right on top of another flight of the route: at least an hour apart (less on very busy routes).
-    const hard = w.map((x, i) => (others.some((c) => circ(i * 5, c) < gapFor(n + taken.length)) ? 0 : x));
-    const total0 = hard.reduce((a, b) => a + b, 0);
-    if (total0 > 0) for (let i = 0; i < w.length; i++) w[i] = hard[i];
-    const total = w.reduce((a, b) => a + b, 0);
+    let hardTotal = 0;
+    for (let i = 0; i < SLOTS; i++) hardTotal += blocked[i] ? 0 : w[i];
+    const useHard = hardTotal > 0;
+    let total = 0;
+    if (useHard) total = hardTotal;
+    else for (let i = 0; i < SLOTS; i++) total += w[i];
     let pick = r() * total;
     let idx = 0;
-    while (idx < w.length - 1 && pick > w[idx]) pick -= w[idx++];
+    const at = (i: number) => (useHard && blocked[i] ? 0 : w[i]);
+    while (idx < SLOTS - 1 && pick > at(idx)) pick -= at(idx++);
     chosen.push(idx * 5);
+    place(idx * 5);
   }
   return chosen.sort((a, b) => a - b);
 }
@@ -339,13 +354,28 @@ const quiet = (t: number) => {
 
 const planCache = new WeakMap<Route, Map<string, PlannedRun[]>>();
 
+/** Plans kept between visits by the app (by the route's content), so a big network isn't planned on every load. */
+export interface RoutePlanStore {
+  get(key: string): PlannedRun[] | undefined;
+  set(key: string, plan: PlannedRun[]): void;
+}
+let kept: RoutePlanStore | null = null;
+export function setRoutePlanStore(store: RoutePlanStore | null) {
+  kept = store;
+}
+
 /** Plan every run of a route (year-round and seasonal). `adjust` holds optimiser shifts keyed `${svcKey}|${run}`. */
 export function planRoute(route: Route, db: AirportDb, adjust?: Retime[string]): PlannedRun[] {
   const ck = adjust ? JSON.stringify(adjust) : '';
   let byAdj = planCache.get(route);
   const hit = byAdj?.get(ck);
   if (hit) return hit;
-  const res = planRouteUncached(route, db, adjust);
+  const key = kept ? `${JSON.stringify(route)}|${ck}` : '';
+  let res = kept?.get(key);
+  if (!res) {
+    res = planRouteUncached(route, db, adjust);
+    kept?.set(key, res);
+  }
   if (!byAdj) planCache.set(route, (byAdj = new Map()));
   if (byAdj.size > 50) byAdj.clear();
   byAdj.set(ck, res);

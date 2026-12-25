@@ -12,10 +12,16 @@ import { aircraftLabel, aircraftById } from '../lib/aircraft';
 import { pairKey, weeklyFlights, aircraftMix } from '../lib/schedule';
 import type { Route, Service, Units } from '../lib/types';
 
-let worldPromise: Promise<{ land: FeatureCollection; borders: MultiLineString }> | null = null;
-function loadWorld() {
-  if (!worldPromise) {
-    worldPromise = fetch('/countries-50m.json')
+type World = { land: FeatureCollection; borders: MultiLineString };
+type Detail = '110m' | '50m';
+// The whole world draws from the light outline (quick to fetch and to project);
+// zoomed in, the detailed one takes over.
+const DETAIL_K = 2;
+const worldPromise = new Map<Detail, Promise<World>>();
+function loadWorld(detail: Detail): Promise<World> {
+  let p = worldPromise.get(detail);
+  if (!p) {
+    p = fetch(`/countries-${detail}.json`)
       .then((r) => r.json())
       .then((topo: Topology) => {
         const countries = topo.objects.countries as GeometryObject;
@@ -25,11 +31,12 @@ function loadWorld() {
         };
       })
       .catch((e) => {
-        worldPromise = null;
+        worldPromise.delete(detail);
         throw e;
       });
+    worldPromise.set(detail, p);
   }
-  return worldPromise;
+  return p;
 }
 
 export interface MapRoute {
@@ -74,12 +81,16 @@ export function RouteMap({ db, routes, hubs, color, units, selectedId, focusAirp
   const svgRef = useRef<SVGSVGElement>(null);
   const zoomRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const [world, setWorld] = useState<{ land: FeatureCollection; borders: MultiLineString } | null>(null);
+  const [worlds, setWorlds] = useState<Partial<Record<Detail, World>>>({});
   const [t, setT] = useState<ZoomTransform>(zoomIdentity);
   const [hover, setHover] = useState<{ x: number; y: number; pair?: Pair; airport?: Airport } | null>(null);
 
   useEffect(() => {
-    loadWorld().then(setWorld, () => {});
+    const got = (d: Detail) => (w: World) => setWorlds((x) => ({ ...x, [d]: w }));
+    loadWorld('110m').then(got('110m'), () => {});
+    // The detailed outline once the page has settled, ready for zooming in.
+    const t = window.setTimeout(() => loadWorld('50m').then(got('50m'), () => {}), 1500);
+    return () => window.clearTimeout(t);
   }, []);
 
   useEffect(() => {
@@ -155,11 +166,14 @@ export function RouteMap({ db, routes, hubs, color, units, selectedId, focusAirp
       );
   }, [size.w, size.h, centerLon]);
 
-  const path = useMemo(() => (projection ? geoPath(projection) : null), [projection]);
+  // Two decimals is under half a pixel even at full zoom, and makes the paths far shorter to build and parse.
+  const path = useMemo(() => (projection ? geoPath(projection).digits(2) : null), [projection]);
+  const detail: Detail = t.k >= DETAIL_K && worlds['50m'] ? '50m' : '110m';
+  const world = worlds[detail] || worlds['110m'] || null;
   // The world outline is costly to project; reuse it across pages for the same size and centre.
   const base = useMemo(() => {
     if (!path) return { landD: '', bordersD: '', sphereD: '', gratD: '' };
-    const key = `${size.w}x${size.h}|${centerLon}|${world ? 1 : 0}`;
+    const key = `${size.w}x${size.h}|${centerLon}|${detail}|${world ? 1 : 0}`;
     let hit = baseCache.get(key);
     if (!hit) {
       hit = {
@@ -172,7 +186,7 @@ export function RouteMap({ db, routes, hubs, color, units, selectedId, focusAirp
       baseCache.set(key, hit);
     }
     return hit;
-  }, [path, world, size.w, size.h, centerLon]);
+  }, [path, world, detail, size.w, size.h, centerLon]);
   const { landD, bordersD, sphereD, gratD } = base;
   // Arc paths are the expensive part; keep them between renders and only compute new ones.
   const arcCache = useRef<{ path: unknown; m: Map<string, string> }>({ path: null, m: new Map() });

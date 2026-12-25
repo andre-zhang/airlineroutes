@@ -630,7 +630,26 @@ function seasonsIn(airline: Airline, month: number): string {
     .join(',');
 }
 
-const planCache = new WeakMap<Airline, Map<string, RotationSnapshot>>();
+// Plans by what they are worked out from (airline, schedule signature, month), not
+// by airline object: edits that leave the schedule alone keep them. The app can
+// keep them between visits (seedPlan, setPlanListener).
+const built = new Map<string, RotationSnapshot>();
+let onBuilt: ((key: string, plan: RotationSnapshot) => void) | null = null;
+export function setPlanListener(f: (key: string, plan: RotationSnapshot) => void) {
+  onBuilt = f;
+}
+export function seedPlan(key: string, plan: RotationSnapshot) {
+  if (!built.has(key)) built.set(key, plan);
+}
+function builtPlan(airline: Airline, db: AirportDb, month: number): RotationSnapshot {
+  const key = `${airline.slug}|${rotationSignature(airline)}|${month}`;
+  let plan = built.get(key);
+  if (!plan) {
+    built.set(key, (plan = buildRotations(airline, db, month)));
+    onBuilt?.(key, plan);
+  }
+  return plan;
+}
 
 /**
  * The aircraft plan for a month. Update saves the plan for one month; other
@@ -643,19 +662,13 @@ export function planFor(airline: Airline, db: AirportDb, month: number): Rotatio
   if (!snap || snap.signature !== rotationSignature(airline)) return undefined;
   const key = seasonsIn(airline, month);
   if (key === seasonsIn(airline, snap.month)) return savedPlan(airline, db);
-  let byKey = planCache.get(airline);
-  if (!byKey) planCache.set(airline, (byKey = new Map()));
-  let plan = byKey.get(key);
-  if (!plan) {
-    // The first month with these seasons on, so every month that shares them gets the same plan.
-    let first = month;
-    for (let m = 1; m <= 12; m++) if (seasonsIn(airline, m) === key) { first = m; break; }
-    byKey.set(key, (plan = buildRotations(airline, db, first)));
-  }
-  return plan;
+  // The first month with these seasons on, so every month that shares them gets the same plan.
+  let first = month;
+  for (let m = 1; m <= 12; m++) if (seasonsIn(airline, m) === key) { first = m; break; }
+  return builtPlan(airline, db, first);
 }
 
-const savedCache = new WeakMap<Airline, RotationSnapshot>();
+const savedCache = new WeakMap<RotationSnapshot, RotationSnapshot>();
 /**
  * The plan for the month Update was run for, with every aircraft's week.
  * Only the header is stored (the full list is most of an airline's size);
@@ -666,8 +679,12 @@ export function savedPlan(airline: Airline, db: AirportDb): RotationSnapshot | u
   const snap = airline.rotations;
   if (!snap) return undefined;
   if (snap.aircraft) return snap as RotationSnapshot;
-  let plan = savedCache.get(airline);
-  if (!plan) savedCache.set(airline, (plan = { ...buildRotations(airline, db, snap.month), generatedAt: snap.generatedAt, signature: snap.signature }));
+  const base = builtPlan(airline, db, snap.month);
+  let plan = savedCache.get(base);
+  // Same object while the plan is the same, so lookups indexed by it stay warm.
+  if (!plan || plan.generatedAt !== snap.generatedAt || plan.signature !== snap.signature) {
+    savedCache.set(base, (plan = { ...base, generatedAt: snap.generatedAt, signature: snap.signature }));
+  }
   return plan;
 }
 

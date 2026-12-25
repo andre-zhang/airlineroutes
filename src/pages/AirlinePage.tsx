@@ -63,8 +63,10 @@ export function AirlinePage({ slug, tab, arg }: { slug: string; tab: Tab; arg?: 
   }, [tab, arg, slug]);
 
   useEffect(() => {
+    // This device's saved aircraft plans load alongside, so pages don't work them out again.
+    const plans = import('../lib/planStore').then((m) => m.loadPlans(slug)).catch(() => {});
     api.get(slug).then(
-      (loaded) => adopt(loaded),
+      (loaded) => plans.then(() => adopt(loaded)),
       (e) => setLoadError(e.status === 404 ? 'not-found' : e.message),
     );
     loadAirports().then(setDb, (e) => setLoadError(e.message));

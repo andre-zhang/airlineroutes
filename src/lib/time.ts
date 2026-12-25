@@ -1,7 +1,7 @@
 // Time zone helpers. Times are kept as minutes after local midnight.
 
 const fmtCache = new Map<string, Intl.DateTimeFormat>();
-const offCache = new Map<string, number>();
+const offCache = new Map<string, Map<number, number>>();
 
 function formatter(tz: string) {
   let f = fmtCache.get(tz);
@@ -26,15 +26,35 @@ function formatter(tz: string) {
 
 /** Minutes east of UTC for a time zone at a UTC instant (ms). */
 export function tzOffset(tz: string, utcMs: number): number {
-  const key = `${tz}|${Math.floor(utcMs / 3_600_000)}`;
-  const hit = offCache.get(key);
+  const hour = Math.floor(utcMs / 3_600_000);
+  let byHour = offCache.get(tz);
+  if (!byHour) offCache.set(tz, (byHour = new Map()));
+  const hit = byHour.get(hour);
   if (hit !== undefined) return hit;
   const parts = formatter(tz).formatToParts(new Date(utcMs));
   const get = (t: string) => Number(parts.find((p) => p.type === t)?.value);
   const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour') % 24, get('minute'));
-  const off = Math.round((asUtc - Math.floor(utcMs / 60000) * 60000) / 60000);
-  offCache.set(key, off);
+  const off = Math.round((asUtc - Math.floor(utcMs / 60_000) * 60_000) / 60_000);
+  byHour.set(hour, off);
   return off;
+}
+
+const weekCache = new Map<string, number[]>();
+/**
+ * A time zone's offset at noon UTC on each of the 53 weekly dates from 1 Jan.
+ * Read every other week; a week between two equal readings takes their value
+ * (no zone changes its clocks and back within a fortnight).
+ */
+export function weeklyOffsets(tz: string, year: number): number[] {
+  const key = `${tz}|${year}`;
+  let out = weekCache.get(key);
+  if (out) return out;
+  const at = (w: number) => tzOffset(tz, Date.UTC(year, 0, 1 + w * 7, 12));
+  out = new Array<number>(53);
+  for (let w = 0; w < 53; w += 2) out[w] = at(w);
+  for (let w = 1; w < 53; w += 2) out[w] = out[w - 1] === out[w + 1] ? out[w - 1] : at(w);
+  weekCache.set(key, out);
+  return out;
 }
 
 /** Offset at local noon of a calendar date (y, m 1-12, d). */

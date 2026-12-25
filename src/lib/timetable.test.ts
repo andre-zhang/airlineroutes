@@ -659,3 +659,37 @@ describe('turnarounds all year', () => {
     expect(checked).toBeGreaterThan(1000);
   });
 });
+
+describe('aircraft plans kept between pages and visits', async () => {
+  const { savedPlan, seedPlan, setPlanListener } = await import('./rotations');
+  const { setRoutePlanStore } = await import('./timetable');
+  it('a rename keeps the plan; a plan kept from an earlier visit is used as is', () => {
+    const built: string[] = [];
+    setPlanListener((key) => built.push(key));
+    const base = airline([route('YYZ', 'YUL', svc(4, 'day', 'a220-300')), route('YYZ', 'LHR', svc(1, 'day', 'b787-9'))]);
+    const head = { generatedAt: 'x', month: 5, signature: rotationSignature(base), unassigned: 0 };
+    const a = { ...base, rotations: head };
+    const p1 = savedPlan(a, db)!;
+    expect(built).toHaveLength(1);
+    expect(savedPlan({ ...a, name: 'Renamed' }, db)).toBe(p1); // no rebuild
+    // Another device's copy of the same schedule: the stored plan is used, not rebuilt.
+    const other = { ...a, slug: 'test-2' };
+    const kept = { ...p1, aircraft: p1.aircraft.slice(0, 1) };
+    seedPlan(`test-2|${rotationSignature(other)}|5`, kept);
+    expect(savedPlan(other, db)!.aircraft).toBe(kept.aircraft);
+    expect(built).toHaveLength(1);
+  });
+  it('route times kept between visits are used, and new ones handed to the store', () => {
+    const store = new Map<string, ReturnType<typeof planRoute>>();
+    setRoutePlanStore({ get: (k) => store.get(k), set: (k, v) => void store.set(k, v) });
+    try {
+      const r = route('YYZ', 'YVR', svc(3, 'day', 'a321neo'));
+      const plan = planRoute(r, db);
+      expect(store.size).toBe(1);
+      // A fresh copy of the same route (as after a reload) comes from the store.
+      expect(planRoute(structuredClone(r), db)).toBe(plan);
+    } finally {
+      setRoutePlanStore(null);
+    }
+  });
+});

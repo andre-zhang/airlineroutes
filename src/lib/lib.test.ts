@@ -248,3 +248,17 @@ describe('made-up metro codes', async () => {
     expect(metro('SHA', db)).toBeNull();
   });
 });
+
+describe('weekly time-zone offsets', async () => {
+  const { tzOffset, weeklyOffsets } = await import('./time');
+  it('match reading every week, for every zone in the airport list', () => {
+    const data = JSON.parse(readFileSync('public/airports.json', 'utf8'));
+    const zones = [...new Set<string>(data.airports.map((a: unknown[]) => (a[9] as string) || 'UTC'))];
+    for (const y of [2026, 2027]) {
+      for (const tz of zones) {
+        const exact = Array.from({ length: 53 }, (_, w) => tzOffset(tz, Date.UTC(y, 0, 1 + w * 7, 12)));
+        expect(weeklyOffsets(tz, y), tz).toEqual(exact);
+      }
+    }
+  });
+});
