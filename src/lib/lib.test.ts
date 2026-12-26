@@ -288,5 +288,8 @@ describe('departure board languages', async () => {
     expect(names.LHR.ja).toBe('ロンドン');
     expect(names.YUL.fr).toBe('Montréal');
     expect(names.SVO.ru).toBe('Москва');
+    expect(names.YYC.ja).toBe('カルガリー');
+    expect(names.YUL.zh).toBe('蒙特利尔');
+    expect(names.LXA.zh).toBe('拉萨');
   });
 });

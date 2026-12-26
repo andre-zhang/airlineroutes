@@ -131,8 +131,19 @@ for (const a of airports) {
   }
   if (Object.keys(names).length) out.names[a.iata] = names;
 }
-// Places the data has only in English.
-const FIXES = { YUL: { fr: 'Montréal' }, YHU: { fr: 'Montréal' }, YQB: { fr: 'Québec' }, YMX: { fr: 'Montréal' } };
+// Places the data has only in English: scripts/board-names-fixes.tsv (a column per
+// city, a row per language; blank where the name is the same as in English).
+const FIXES = { YQB: { fr: 'Québec' } };
+const AIRPORTS_OF = { Calgary: ['YYC'], Montreal: ['YUL', 'YHU', 'YMX'], Lhasa: ['LXA'] };
+const [head, ...rows] = readFileSync('scripts/board-names-fixes.tsv', 'utf8').trim().split('\n').map((l) => l.split('\t'));
+for (const row of rows) {
+  head.slice(1).forEach((city, i) => {
+    const name = row[i + 1]?.trim();
+    if (!name) return;
+    if (!AIRPORTS_OF[city]) throw new Error(`no airports for ${city}`);
+    for (const code of AIRPORTS_OF[city]) FIXES[code] = { ...FIXES[code], [row[0]]: name };
+  });
+}
 for (const [code, n] of Object.entries(FIXES)) if (airports.some((a) => a.iata === code)) out.names[code] = { ...out.names[code], ...n };
 writeFileSync('public/board-names.json', JSON.stringify({ names: out.names }));
 writeFileSync('src/lib/boardRegions.json', JSON.stringify(out.lang, null, 1) + '\n');
