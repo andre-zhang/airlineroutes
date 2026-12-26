@@ -78,6 +78,8 @@ const cldr = new Map(Object.keys(LANGS).map((l) => [l, zoneCity(join(cldrDir, `t
 // CLDR keeps some old zone names.
 const ALIAS = { 'Asia/Kolkata': 'Asia/Calcutta', 'Asia/Ho_Chi_Minh': 'Asia/Saigon', 'Asia/Kathmandu': 'Asia/Katmandu', 'Asia/Yangon': 'Asia/Rangoon', 'Europe/Kyiv': 'Europe/Kiev', 'America/Nuuk': 'America/Godthab', 'Atlantic/Faroe': 'Atlantic/Faeroe', 'Pacific/Chuuk': 'Pacific/Truk', 'Pacific/Pohnpei': 'Pacific/Ponape', 'America/Argentina/Buenos_Aires': 'America/Buenos_Aires', 'America/Indiana/Indianapolis': 'America/Indianapolis', 'America/Kentucky/Louisville': 'America/Louisville', 'Asia/Kashgar': 'Asia/Urumqi' };
 
+const LATIN = /^[\p{Script=Latin}\p{M}\s\-'’.,()]+$/u;
+const LATIN_LANGS = new Set(['es', 'fr', 'pt', 'de', 'it', 'nl', 'sv', 'nb', 'da', 'fi', 'is', 'pl', 'cs', 'sk', 'hu', 'ro', 'hr', 'bs', 'sl', 'sq', 'tr', 'et', 'lv', 'lt', 'az', 'vi', 'id', 'ms', 'fil', 'sw']);
 const out = { lang: {}, names: {} };
 let nNative = 0;
 let nCldr = 0;
@@ -109,7 +111,11 @@ for (const a of airports) {
 
   const names = {};
   // Its own language: the city's native name.
-  const native = city?.native && home === 'ja' ? city.native.replace(/(?<=..)市$/, '') : city?.native;
+  let native = city?.native?.split('/').pop().trim();
+  if (native && home === 'ja') native = native.replace(/(?<=..)市$/, '');
+  // Skip what the data gets wrong: capitals only ("LJUBLANA", "DISPONIBLE"), and
+  // names in another script (Uzbek "Toshkent" for a Russian board).
+  if (native && (native === native.toUpperCase() && /\p{Lu}{3}/u.test(native) || LATIN.test(native) !== LATIN_LANGS.has(home))) native = '';
   if (home && native && native !== city.name && !variants.includes(norm(native))) {
     names[home] = native;
     nNative++;
