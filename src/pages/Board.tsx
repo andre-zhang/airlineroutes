@@ -27,13 +27,10 @@ const loadNames = () =>
     }));
 
 const LOCAL_KEY = 'board-local';
-const FLIP_MS = 6000;
-
-/** Local-language boards switch between the local language and English, like real ones. */
+/** A board in English or in the local language. */
 function useBoardLanguage(code: string, country: string) {
   const lang = airportLang(code, country);
   const [names, setNames] = useState<BoardNames | null>(null);
-  const [phase, setPhase] = useState(true); // true: the local language
   const [local, setLocalState] = useState(() => {
     try {
       return localStorage.getItem(LOCAL_KEY) === '1';
@@ -43,7 +40,6 @@ function useBoardLanguage(code: string, country: string) {
   });
   const setLocal = (on: boolean) => {
     setLocalState(on);
-    setPhase(true);
     try {
       localStorage.setItem(LOCAL_KEY, on ? '1' : '0');
     } catch {
@@ -53,13 +49,7 @@ function useBoardLanguage(code: string, country: string) {
   useEffect(() => {
     if (lang && local && !names) loadNames().then(setNames);
   }, [lang, local, names]);
-  useEffect(() => {
-    if (!lang || !local) return;
-    setPhase(true);
-    const t = setInterval(() => setPhase((p) => !p), FLIP_MS);
-    return () => clearInterval(t);
-  }, [lang, local, code]);
-  const on = !!lang && local && phase && !!names;
+  const on = !!lang && local && !!names;
   return {
     lang,
     local,

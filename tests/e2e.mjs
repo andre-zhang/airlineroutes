@@ -553,8 +553,7 @@ await check('departure board, arrivals and flight page', async () => {
   await page.getByLabel('Airport').selectOption('MAN');
   await page.waitForURL(`${BASE}/northwind-air/airports/MAN`);
   assert.match(await page.locator('.board-title').innerText(), /Manchester/);
-  // English-speaking airports have no language switch; others can show the local
-  // language, switching back and forth with English.
+  // English-speaking airports have no language switch; others can show the local language.
   assert.equal(await page.getByRole('group', { name: 'Board language' }).count(), 0);
   await page.getByLabel('Airport').selectOption('HND');
   await page.waitForURL(`${BASE}/northwind-air/airports/HND`);
@@ -562,15 +561,13 @@ await check('departure board, arrivals and flight page', async () => {
   await page.locator('.board th', { hasText: '行先' }).waitFor();
   assert.match(await page.locator('.board-title').innerText(), /出発\s*東京 HND/);
   assert.match(await page.locator('.board tbody').innerText(), /ロンドン LHR/);
-  await page.locator('.board th', { hasText: /^To$/ }).waitFor({ timeout: 9000 }); // then English
-  assert.match(await page.locator('.board tbody').innerText(), /London LHR/);
-  await page.locator('.board th', { hasText: '行先' }).waitFor({ timeout: 9000 }); // and back
+  await page.waitForTimeout(7000); // stays in Japanese
+  assert.equal(await page.locator('.board th', { hasText: '行先' }).count(), 1);
   await page.reload(); // remembered
   await page.locator('.board th', { hasText: '行先' }).waitFor();
   await page.getByRole('button', { name: 'English', exact: true }).click();
   await page.locator('.board th', { hasText: /^To$/ }).waitFor();
-  await page.waitForTimeout(6500);
-  assert.equal(await page.locator('.board th', { hasText: '行先' }).count(), 0);
+  assert.match(await page.locator('.board tbody').innerText(), /London LHR/);
   await page.getByLabel('Airport').selectOption('LHR');
   await page.waitForURL(`${BASE}/northwind-air/airports/LHR`);
   await page.locator('.board tbody tr', { has: page.locator('td.flt', { hasText: /^NW 1$/ }) }).click();
