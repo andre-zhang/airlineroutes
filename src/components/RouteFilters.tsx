@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import type { AirportDb } from '../lib/airports';
 import { aircraftLabel } from '../lib/aircraft';
 import { convert, distanceKm, haul, HAUL_LABEL, type Haul } from '../lib/geo';
-import { MONTHS, servicesFor } from '../lib/schedule';
+import { MONTHS, servicesFor, weeklySeats } from '../lib/schedule';
 import type { Airline, Route } from '../lib/types';
 import { metro, servedMetros } from '../lib/metros';
 
@@ -21,12 +21,18 @@ export interface Filters {
   maxDist: string;
   /** Only routes flown with the premium-heavy cabin. */
   premium?: boolean;
+  /** Text search: codes, cities, airport names, countries, aircraft. */
+  q: string;
+  /** Seats a week each way, in the period. */
+  minSeats: string;
+  maxSeats: string;
 }
 
-export const EMPTY_FILTERS: Filters = { month: 0, places: [], countries: [], aircraft: [], hauls: [], minDist: '', maxDist: '', premium: false };
+export const EMPTY_FILTERS: Filters = { month: 0, places: [], countries: [], aircraft: [], hauls: [], minDist: '', maxDist: '', premium: false, q: '', minSeats: '', maxSeats: '' };
 
 export const filterCount = (f: Filters) =>
-  f.places.length + f.countries.length + f.aircraft.length + f.hauls.length + (f.month ? 1 : 0) + (f.minDist || f.maxDist ? 1 : 0) + (f.premium ? 1 : 0);
+  f.places.length + f.countries.length + f.aircraft.length + f.hauls.length + (f.month ? 1 : 0) + (f.minDist || f.maxDist ? 1 : 0) + (f.premium ? 1 : 0) +
+  (f.q.trim() ? 1 : 0) + (f.minSeats || f.maxSeats ? 1 : 0);
 
 /** Filters saved before a field was added (or renamed) get its empty value. */
 export const withDefaults = (f: Partial<Filters> | undefined): Filters => ({ ...EMPTY_FILTERS, ...(f || {}) });
@@ -54,7 +60,20 @@ export function matchesFilters(route: Route, f: Filters, airline: Airline, db: A
   const max = parseFloat(f.maxDist);
   if (Number.isFinite(min) && d < min) return false;
   if (Number.isFinite(max) && d > max) return false;
-  if (f.aircraft.length && !servicesFor(route, airline.seasons, f.month).some((s) => s.runs.some((id) => f.aircraft.includes(id)))) return false;
+  const services = servicesFor(route, airline.seasons, f.month);
+  if (f.aircraft.length && !services.some((s) => s.runs.some((id) => f.aircraft.includes(id)))) return false;
+  const minS = parseFloat(f.minSeats);
+  const maxS = parseFloat(f.maxSeats);
+  if (Number.isFinite(minS) || Number.isFinite(maxS)) {
+    const seats = services.reduce((n, s) => n + weeklySeats(s, airline, route), 0);
+    if (seats < minS || seats > maxS) return false;
+  }
+  const q = f.q.trim().toLowerCase();
+  if (q) {
+    const ids = new Set([...route.base.runs, ...route.supplements.flatMap((s) => s.runs)]);
+    const hay = `${route.from} ${route.to} ${a.city} ${b.city} ${a.name} ${b.name} ${a.countryName} ${b.countryName} ${[...ids].map(aircraftLabel).join(' ')}`.toLowerCase();
+    if (!q.split(/\s+/).every((t) => hay.includes(t))) return false;
+  }
   return true;
 }
 
@@ -92,6 +111,11 @@ export function FilterFields({ f, onChange, airline, db }: { f: Filters; onChang
 
   return (
     <>
+      <label>
+        Search
+        <input type="search" placeholder="Code, city, country, aircraft" value={f.q} onChange={(e) => set('q', e.target.value)} aria-label="Search routes" />
+      </label>
+
       <label>
         Period
         <select value={f.month} onChange={(e) => set('month', Number(e.target.value))} aria-label="Period">
@@ -144,6 +168,15 @@ export function FilterFields({ f, onChange, airline, db }: { f: Filters; onChang
           <span>–</span>
           <input type="number" min={0} placeholder="Max" value={f.maxDist} onChange={(e) => set('maxDist', e.target.value)} aria-label="Maximum distance" />
           <span className="muted">{airline.units}</span>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Seats a week, each way</legend>
+        <div className="range">
+          <input type="number" min={0} placeholder="Min" value={f.minSeats} onChange={(e) => set('minSeats', e.target.value)} aria-label="Minimum seats" />
+          <span>–</span>
+          <input type="number" min={0} placeholder="Max" value={f.maxSeats} onChange={(e) => set('maxSeats', e.target.value)} aria-label="Maximum seats" />
         </div>
       </fieldset>
 

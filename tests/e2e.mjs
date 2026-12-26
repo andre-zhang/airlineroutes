@@ -429,11 +429,24 @@ await check('editor panel can be resized by dragging', async () => {
 });
 
 await check('filter and sort the table', async () => {
-  await page.getByLabel('Filter routes').fill('tokyo');
+  // Search lives in the Filters menu, with the seats range.
+  await page.getByRole('button', { name: /^Filters/ }).click();
+  await page.getByLabel('Search routes').fill('tokyo');
   assert.equal(await routeCount(), 1);
-  await page.getByLabel('Filter routes').fill('787');
+  await page.getByRole('button', { name: 'Filters 1' }).waitFor();
+  await page.getByLabel('Search routes').fill('787');
   assert.ok((await routeCount()) >= 1);
-  await page.getByLabel('Filter routes').fill('');
+  await page.getByLabel('Search routes').fill('');
+  const nAll = await routeCount();
+  await page.getByLabel('Minimum seats').fill('2000');
+  const nBig = await routeCount();
+  assert.ok(nBig >= 1 && nBig < nAll, `${nBig} of ${nAll} with 2000+ seats a week`);
+  await page.getByLabel('Maximum seats').fill('1999');
+  assert.equal(await routeCount(), 0);
+  await page.getByLabel('Minimum seats').fill('');
+  await page.getByLabel('Maximum seats').fill('');
+  assert.equal(await routeCount(), nAll);
+  await page.getByRole('button', { name: 'Done' }).click();
   await page.locator('th', { hasText: 'Distance' }).click();
   const first = await page.locator('tr.route-row td.strong').first().innerText();
   assert.equal(first, 'MAN ⇄ DUB');
@@ -734,7 +747,17 @@ await check('cabins: layouts, premium-heavy route, own fleet in rotations', asyn
   await page.locator('.fleet-needed tbody tr', { hasText: /787-9\s*Premium heavy/ }).click();
   assert.equal(await page.locator('.g-row:not(.g-head)').count(), all);
   await page.getByLabel('Aircraft type').selectOption({ index: 1 });
-  assert.ok((await page.locator('.g-row:not(.g-head)').count()) < all);
+  const nType = await page.locator('.g-row:not(.g-head)').count();
+  assert.ok(nType < all);
+  // Into an aircraft and back: still filtered to that type.
+  const type = await page.getByLabel('Aircraft type').inputValue();
+  await page.locator('a.g-label').first().click();
+  await page.waitForURL(/\/aircraft\//);
+  await page.getByRole('link', { name: 'Back' }).first().click();
+  await page.waitForURL(`${BASE}/northwind-air/rotations`);
+  await page.locator('.gantt').waitFor();
+  assert.equal(await page.getByLabel('Aircraft type').inputValue(), type);
+  assert.equal(await page.locator('.g-row:not(.g-head)').count(), nType);
   await page.getByLabel('Aircraft type').selectOption('');
   // The week axis marks every 3 hours.
   await page.getByRole('button', { name: 'Week', exact: true }).click();

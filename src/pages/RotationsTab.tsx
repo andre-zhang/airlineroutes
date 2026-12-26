@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { usePageMemory } from '../components/pageMemory';
 import type { AirportDb } from '../lib/airports';
 import { aircraftLabel } from '../lib/aircraft';
 import { parseFleetKey } from '../lib/cabins';
@@ -27,10 +28,13 @@ type Inst = ReturnType<typeof weekInstances>[number];
 
 export function RotationsTab({ airline, db, update }: { airline: Airline; db: AirportDb; update: Update }) {
   const snap = useMemo(() => savedPlan(airline, db), [airline, db]);
-  const [month, setMonth] = useState(() => snap?.month || peakMonth(airline));
+  // Back from an aircraft (or flight) restores the view as it was: type, day, month, scroll.
+  const mem = usePageMemory<{ month: number; scale: number; typeFilter: string }>('rotations');
+  const [month, setMonth] = useState(() => mem.restored?.month || snap?.month || peakMonth(airline));
   const [busy, setBusy] = useState(false);
-  const [scale, setScale] = useState<number>(() => (isMobile() ? 0 : -1)); // -1 week, 0-6 a single day (phones start on a day)
-  const [typeFilter, setTypeFilter] = useState(''); // a fleet key, or '' for every type
+  const [scale, setScale] = useState<number>(() => mem.restored?.scale ?? (isMobile() ? 0 : -1)); // -1 week, 0-6 a single day (phones start on a day)
+  const [typeFilter, setTypeFilter] = useState(mem.restored?.typeFilter ?? ''); // a fleet key, or '' for every type
+  useEffect(() => mem.remember({ month, scale, typeFilter }), [month, scale, typeFilter]); // eslint-disable-line react-hooks/exhaustive-deps
   const [windowText, setWindowText] = useState(() => String(retimeWindow(airline)));
   const stale = !!snap && (snap.signature !== rotationSignature(airline) || snap.month !== month);
   const home = homeZone(airline, db);

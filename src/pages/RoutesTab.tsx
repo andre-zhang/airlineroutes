@@ -77,11 +77,11 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
     return id && airline.routes.some((r) => r.id === id) ? id : null;
   });
   // Back to this page restores the list as it was (filters, sort, rows loaded, scroll).
-  const mem = usePageMemory<{ filter: string; f: Filters; sort: { key: SortKey; dir: 1 | -1 }; focus: string | null; shown: number }>('routes');
+  const mem = usePageMemory<{ filter?: string; f: Filters; sort: { key: SortKey; dir: 1 | -1 }; focus: string | null; shown: number }>('routes');
   const [focus, setFocus] = useState<string | null>(mem.restored?.focus ?? null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
-  const [filter, setFilter] = useState(mem.restored?.filter ?? '');
-  const [f, setF] = useState<Filters>(() => withDefaults(mem.restored?.f));
+  // The search used to sit outside the filters (filter).
+  const [f, setF] = useState<Filters>(() => withDefaults({ q: mem.restored?.filter ?? '', ...mem.restored?.f }));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const nFilters = filterCount(f);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>(mem.restored?.sort ?? { key: 'added', dir: -1 });
@@ -113,18 +113,9 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
   const checkedIds = useMemo(() => new Set([...checked].filter((id) => airline.routes.some((r) => r.id === id))), [checked, airline.routes]);
 
   const sortedRows = useMemo(() => {
-    const q = filter.trim().toLowerCase();
     let list = airline.routes.map((r, i) => ({ r, i }));
     if (focus) list = list.filter(({ r }) => r.from === focus || r.to === focus);
     if (nFilters) list = list.filter(({ r }) => matchesFilters(r, f, airline, db));
-    if (q) {
-      list = list.filter(({ r }) => {
-        const a = db.byCode.get(r.from);
-        const b = db.byCode.get(r.to);
-        const hay = `${r.from} ${r.to} ${a?.city} ${b?.city} ${a?.name} ${b?.name} ${a?.countryName} ${b?.countryName} ${[...new Set([...r.base.runs, ...r.supplements.flatMap((s) => s.runs)])].map(aircraftLabel).join(' ')}`.toLowerCase();
-        return q.split(/\s+/).every((t) => hay.includes(t));
-      });
-    }
     const val = ({ r, i }: { r: Route; i: number }): number | string => {
       switch (sort.key) {
         case 'added': return i;
@@ -139,11 +130,11 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
       }
     };
     return sortRows(list, val, sort.dir);
-  }, [airline, filter, f, nFilters, focus, sort, stats, db]);
+  }, [airline, f, nFilters, focus, sort, stats, db]);
 
   // Editing a route doesn't move it: the order is set when you sort, filter or
   // focus, and kept through edits. New routes go to the top.
-  const orderKey = `${filter}|${JSON.stringify(f)}|${focus}|${sort.key}|${sort.dir}`;
+  const orderKey = `${JSON.stringify(f)}|${focus}|${sort.key}|${sort.dir}`;
   const frozen = useRef<{ key: string; ids: string[] } | null>(null);
   const rows = useMemo(() => {
     const key = orderKey;
@@ -161,8 +152,8 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
   }, [sortedRows, orderKey]);
 
   const selIndex = selectedId ? rows.findIndex(({ r }) => r.id === selectedId) + 1 : 0;
-  const rowLimit = useRowLimit(rows.length, `${filter}|${JSON.stringify(f)}|${focus}|${sort.key}|${sort.dir}`, selIndex, mem.restored?.shown);
-  useEffect(() => mem.remember({ filter, f, sort, focus, shown: rowLimit.shown }), [filter, f, sort, focus, rowLimit.shown]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rowLimit = useRowLimit(rows.length, `${JSON.stringify(f)}|${focus}|${sort.key}|${sort.dir}`, selIndex, mem.restored?.shown);
+  useEffect(() => mem.remember({ f, sort, focus, shown: rowLimit.shown }), [f, sort, focus, rowLimit.shown]); // eslint-disable-line react-hooks/exhaustive-deps
 
 
   const totals = useMemo(() => {
@@ -251,7 +242,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
           update((a) => ({ ...a, routes: [...a.routes, ...made] }));
           endCopy();
           // Show the new routes, ticked, so they can be adjusted together.
-          setFilter('');
+          setF((x) => ({ ...x, q: '' }));
           setFocus(origin);
           setChecked(new Set(made.map((r) => r.id)));
         }}
@@ -318,7 +309,6 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
 
         <section className="panel">
           <div className="table-head">
-            <input className="filter" placeholder="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter routes" />
             <span className="filters-anchor">
               <button type="button" className={nFilters ? 'primary' : ''} aria-expanded={filtersOpen} onClick={() => setFiltersOpen((o) => !o)}>
                 Filters{nFilters ? <> <span className="count-badge">{nFilters}</span></> : null}
