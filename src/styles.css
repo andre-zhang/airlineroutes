@@ -2360,3 +2360,21 @@ table.copy-list td:first-child {
   display: inline-flex;
   vertical-align: top;
 }
+
+/* Local-language boards switch language every few seconds. */
+.board-kind,
+.board .status {
+  unicode-bidi: isolate;
+}
+.board table,
+.board-title {
+  animation: board-flip 0.35s ease-out;
+}
+@keyframes board-flip {
+  from { opacity: 0.15; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .board table,
+  .board-title { animation: none; }
+}

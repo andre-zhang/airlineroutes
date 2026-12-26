@@ -262,3 +262,31 @@ describe('weekly time-zone offsets', async () => {
     }
   });
 });
+
+describe('departure board languages', async () => {
+  const { airportLang, LANGS, ENGLISH } = await import('./boardLangs');
+  it('picks one language per place, English where that is the language', () => {
+    expect(airportLang('YYZ', 'CA')).toBe('');
+    expect(airportLang('YUL', 'CA')).toBe('fr');
+    expect(airportLang('LHR', 'GB')).toBe('');
+    expect(airportLang('NRT', 'JP')).toBe('ja');
+    expect(airportLang('TPE', 'TW')).toBe('zh-Hant');
+    expect(airportLang('PEK', 'CN')).toBe('zh');
+    expect(airportLang('GVA', 'CH')).toBe('fr');
+    expect(airportLang('ZRH', 'CH')).toBe('de');
+    expect(airportLang('DEL', 'IN')).toBe('hi');
+    expect(airportLang('MEX', 'MX')).toBe('es');
+  });
+  it('has every board word in every language', () => {
+    for (const [l, w] of Object.entries(LANGS)) {
+      for (const k of Object.keys(ENGLISH)) expect((w as unknown as Record<string, string>)[k], `${l} ${k}`).toBeTruthy();
+    }
+  });
+  it('city names exist for big cities in the local language', () => {
+    const { names } = JSON.parse(readFileSync('public/board-names.json', 'utf8'));
+    expect(names.HND.ja).toBe('東京');
+    expect(names.LHR.ja).toBe('ロンドン');
+    expect(names.YUL.fr).toBe('Montréal');
+    expect(names.SVO.ru).toBe('Москва');
+  });
+});

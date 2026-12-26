@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AirportLink } from '../components/AirportLink';
 import type { AirportDb } from '../lib/airports';
 import { aircraftLabel } from '../lib/aircraft';
@@ -12,7 +12,64 @@ import { Clock, TimeToggle, useTimeMode } from '../components/Time';
 import { useSort } from '../lib/useSort';
 import { TailLink } from '../components/AircraftBits';
 import type { Metro } from '../lib/metros';
+import { ENGLISH, LANGS, airportLang } from '../lib/boardLangs';
 
+/** City names in other languages, keyed by airport, then language. */
+type BoardNames = Record<string, Record<string, string>>;
+let namesPromise: Promise<BoardNames> | null = null;
+const loadNames = () =>
+  (namesPromise ||= fetch('/board-names.json')
+    .then((r) => r.json())
+    .then((d: { names: BoardNames }) => d.names)
+    .catch(() => {
+      namesPromise = null;
+      return {};
+    }));
+
+const LOCAL_KEY = 'board-local';
+const FLIP_MS = 6000;
+
+/** Local-language boards switch between the local language and English, like real ones. */
+function useBoardLanguage(code: string, country: string) {
+  const lang = airportLang(code, country);
+  const [names, setNames] = useState<BoardNames | null>(null);
+  const [phase, setPhase] = useState(true); // true: the local language
+  const [local, setLocalState] = useState(() => {
+    try {
+      return localStorage.getItem(LOCAL_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const setLocal = (on: boolean) => {
+    setLocalState(on);
+    setPhase(true);
+    try {
+      localStorage.setItem(LOCAL_KEY, on ? '1' : '0');
+    } catch {
+      /* private mode */
+    }
+  };
+  useEffect(() => {
+    if (lang && local && !names) loadNames().then(setNames);
+  }, [lang, local, names]);
+  useEffect(() => {
+    if (!lang || !local) return;
+    setPhase(true);
+    const t = setInterval(() => setPhase((p) => !p), FLIP_MS);
+    return () => clearInterval(t);
+  }, [lang, local, code]);
+  const on = !!lang && local && phase && !!names;
+  return {
+    lang,
+    local,
+    setLocal,
+    on,
+    words: on ? LANGS[lang] : ENGLISH,
+    tag: on ? lang : 'en',
+    city: (c: string, english: string) => (on ? names![c]?.[lang] || english : english),
+  };
+}
 
 /** An airport's departures or arrivals for a day (shown on the airport's page). */
 const BOARD_ROWS = 50;
@@ -29,6 +86,8 @@ export function Board({ airline, db, code, metro }: { airline: Airline; db: Airp
   const codes = metro ? metro.airports : [code];
   const ap = db.byCode.get(codes[0]);
   const [kind, setKind] = useState<Kind>('dep');
+  const bl = useBoardLanguage(codes[0], ap?.country || '');
+  const w = bl.words;
   const [dateStr, setDateStr] = useState(() => ymdString(nowIn(ap?.tz || home.tz).ymd));
   const date = parseYmd(dateStr) || nowIn(home.tz).ymd;
 
@@ -68,11 +127,11 @@ export function Board({ airline, db, code, metro }: { airline: Airline; db: Airp
   const status = (t: number) => {
     if (!isToday) return '';
     const d = t - now.min;
-    if (kind === 'arr') return d < 0 ? 'Landed' : d < 30 ? 'Approaching' : '';
-    if (d < -15) return 'Departed';
-    if (d < 0) return 'Closed';
-    if (d < 40) return 'Boarding';
-    if (d < 90) return 'Gate open';
+    if (kind === 'arr') return d < 0 ? w.landed : d < 30 ? w.approaching : '';
+    if (d < -15) return w.departed;
+    if (d < 0) return w.closed;
+    if (d < 40) return w.boarding;
+    if (d < 90) return w.gateOpen;
     return '';
   };
   const show = (t: number, at: string) => (mode === 'home' ? convertMinutes(t, db.byCode.get(at)?.tz || ap.tz, home.tz, date) : t);
@@ -113,33 +172,46 @@ export function Board({ airline, db, code, metro }: { airline: Airline; db: Airp
           </button>
         </span>
         <TimeToggle homeLabel={home.label} />
+        {bl.lang && (
+          <span className="seg" role="group" aria-label="Board language">
+            <button type="button" className={!bl.local ? 'on' : ''} aria-pressed={!bl.local} onClick={() => bl.setLocal(false)}>
+              English
+            </button>
+            <button type="button" className={bl.local ? 'on' : ''} aria-pressed={bl.local} onClick={() => bl.setLocal(true)} lang={bl.lang}>
+              {LANGS[bl.lang].name}
+            </button>
+          </span>
+        )}
       </div>
 
-      <div className="board">
-        <div className="board-title">
+      <div className="board" lang={bl.tag}>
+        <div className="board-title" key={`title-${bl.tag}`}>
           <span>
-            <span className="board-kind">{kind === 'dep' ? 'Departures' : 'Arrivals'}</span> {metro ? metro.city : ap.city || ap.name} <span className="mono">{code}</span>
+            <span className="board-kind">{kind === 'dep' ? w.dep : w.arr}</span> <bdi>{bl.city(codes[0], metro ? metro.city : ap.city || ap.name)}</bdi>{' '}
+            <span className="mono">{code}</span>
           </span>
           <span className="mono">
-            {DAYS[weekday(date.y, date.m, date.d)]} {date.d} {MONTHS_SHORT[date.m - 1]}
+            {bl.on
+              ? new Intl.DateTimeFormat(bl.tag, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(Date.UTC(date.y, date.m - 1, date.d))
+              : `${DAYS[weekday(date.y, date.m, date.d)]} ${date.d} ${MONTHS_SHORT[date.m - 1]}`}
             {mode === 'home' && <span className="board-tz">{home.label} time</span>}
           </span>
         </div>
         {rows.length === 0 ? (
-          <p className="board-empty">No flights.</p>
+          <p className="board-empty">{w.none}</p>
         ) : (
-          <table>
+          <table key={`table-${bl.tag}`}>
             <thead>
               <tr>
-                {bSort.th('time', 'Time', 'b-time')}
-                {bSort.th('flight', 'Flight', 'b-flt')}
-                {metro && kind === 'dep' && bSort.th('at', 'From', 'b-at m-hide')}
-                {bSort.th('city', kind === 'dep' ? 'To' : 'From', 'b-city')}
-                {metro && kind === 'arr' && bSort.th('at', 'To', 'b-at m-hide')}
-                {bSort.th('aircraft', 'Aircraft', 'm-hide')}
-                {fresh && bSort.th('reg', 'Reg', 'm-hide')}
-                {bSort.th('gate', 'Gate', 'b-gate')}
-                {bSort.th('status', 'Status', 'b-status')}
+                {bSort.th('time', w.time, 'b-time')}
+                {bSort.th('flight', w.flight, 'b-flt')}
+                {metro && kind === 'dep' && bSort.th('at', w.from, 'b-at m-hide')}
+                {bSort.th('city', kind === 'dep' ? w.to : w.from, 'b-city')}
+                {metro && kind === 'arr' && bSort.th('at', w.to, 'b-at m-hide')}
+                {bSort.th('aircraft', w.aircraft, 'm-hide')}
+                {fresh && bSort.th('reg', w.reg, 'm-hide')}
+                {bSort.th('gate', w.gate, 'b-gate')}
+                {bSort.th('status', w.status, 'b-status')}
               </tr>
             </thead>
             <tbody>
@@ -154,6 +226,7 @@ export function Board({ airline, db, code, metro }: { airline: Airline; db: Airp
                 );
                 const gate = gateOf(r);
                 const o = db.byCode.get(other);
+                const oCity = bl.city(other, o?.city || o?.name || other);
                 const href = `/${airline.slug}/flight/${leg.num}`;
                 return (
                   <tr key={`${leg.num}-${ymdString(depDate)}`} onClick={() => navigate(href)}>
@@ -171,16 +244,16 @@ export function Board({ airline, db, code, metro }: { airline: Airline; db: Airp
                         {metro ? (
                           <>
                             <span className="m-hide">
-                              {o?.city || o?.name} <span className="dim">{other}</span>
+                              <bdi>{oCity}</bdi> <span className="dim">{other}</span>
                             </span>
                             {/* Phones: one cell, which of this city's airports, then the other city. */}
                             <span className="m-only">
-                              <span className="mono">{at}</span> {o?.city || o?.name} <span className="dim">{other}</span>
+                              <span className="mono">{at}</span> <bdi>{oCity}</bdi> <span className="dim">{other}</span>
                             </span>
                           </>
                         ) : (
                           <>
-                            {o?.city || o?.name} <span className="dim">{other}</span>
+                            <bdi>{oCity}</bdi> <span className="dim">{other}</span>
                           </>
                         )}
                       </AirportLink>
