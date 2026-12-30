@@ -540,8 +540,12 @@ await check('schedule: hidden when adding, editable on a route', async () => {
 await check('departure board, arrivals and flight page', async () => {
   // The board lives on each airport's page.
   await page.getByRole('link', { name: 'Airports' }).click();
+  // Seats a day in the list match the airport's page.
+  const lhrSeats = (await page.locator('table.airports tbody tr', { hasText: 'LHR' }).locator('td').nth(5).innerText()).trim();
+  assert.match(lhrSeats, /^[\d,]+$/);
   await page.locator('table.airports tbody tr', { hasText: 'LHR' }).click();
   await page.waitForURL(`${BASE}/northwind-air/airports/LHR`);
+  assert.match(await page.locator('.ap-stats').innerText(), new RegExp(`Seats a day\\s*${lhrSeats}\\b`));
   await page.locator('.airport-page .board').waitFor();
   assert.equal(await page.getByLabel('Airport').inputValue(), 'LHR');
   assert.equal(await page.getByLabel('Display name').count(), 0); // renaming is behind a button

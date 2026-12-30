@@ -35,7 +35,22 @@ const SORTS: SortOption<string>[] = [
   { key: 'code', label: 'Code', dir: 1, dirs: ['A–Z', 'Z–A'] },
   { key: 'country', label: 'Country', dir: 1, dirs: ['A–Z', 'Z–A'] },
   { key: 'routes', label: 'Routes', dir: -1, dirs: ['Fewest first', 'Most first'] },
+  { key: 'seats', label: 'Seats a day', dir: -1, dirs: ['Fewest first', 'Most first'] },
 ];
+
+/** Seats leaving these airports a day, averaged over the year (as on the airport page). */
+function seatsADay(airline: Airline, here: Set<string>, routes: Route[]): number {
+  let weekly = 0; // summed over 12 months
+  for (const r of routes) {
+    const legs = here.has(r.from) && here.has(r.to) ? 2 : 1; // a route within a metro leaves it both ways
+    weekly += legs * 12 * weeklySeats(r.base, airline, r);
+    for (const sup of r.supplements) {
+      const months = airline.seasons.find((x) => x.id === sup.seasonId)?.months.length || 0;
+      if (months) weekly += legs * months * weeklySeats(sup, airline, r);
+    }
+  }
+  return Math.round(weekly / 12 / 7);
+}
 
 function AirportList({ airline, db, served }: { airline: Airline; db: AirportDb; served: Map<string, Route[]> }) {
   const mem = usePageMemory<{ q: string; f: ApFilters; sort: { key: string; dir: 1 | -1 } | null }>('airports');
@@ -44,12 +59,21 @@ function AirportList({ airline, db, served }: { airline: Airline; db: AirportDb;
   const [open, setOpen] = useState(false);
   const mobile = useMobile();
   const nFilters = (f.show !== 'all' ? 1 : 0) + f.countries.length;
-  type Row = { iata: string; city: string; name: string; country: string; countryName: string; keywords: string; n: number; metro?: boolean };
+  type Row = { iata: string; city: string; name: string; country: string; countryName: string; keywords: string; n: number; seats: number; metro?: boolean };
   const all = useMemo<Row[]>(() => {
     const aps = [...served.keys()]
       .map((c) => db.byCode.get(c))
       .filter((a) => !!a)
-      .map((a) => ({ iata: a!.iata, city: a!.city, name: a!.name, country: a!.country, countryName: a!.countryName, keywords: a!.keywords, n: served.get(a!.iata)!.length }));
+      .map((a) => ({
+        iata: a!.iata,
+        city: a!.city,
+        name: a!.name,
+        country: a!.country,
+        countryName: a!.countryName,
+        keywords: a!.keywords,
+        n: served.get(a!.iata)!.length,
+        seats: seatsADay(airline, new Set([a!.iata]), served.get(a!.iata)!),
+      }));
     const metros = servedMetros(db, served).map(({ metro: m, routes }) => ({
       iata: m.code,
       city: m.city,
@@ -58,10 +82,11 @@ function AirportList({ airline, db, served }: { airline: Airline; db: AirportDb;
       countryName: m.countryName,
       keywords: '',
       n: routes.length,
+      seats: seatsADay(airline, new Set(m.airports), routes),
       metro: true,
     }));
     return [...metros, ...aps];
-  }, [db, served]);
+  }, [db, served, airline]);
   const t = q.trim().toLowerCase();
   const countries = useMemo(() => {
     const m = new Map(all.map((a) => [a.country, a.countryName]));
@@ -79,6 +104,7 @@ function AirportList({ airline, db, served }: { airline: Airline; db: AirportDb;
     airport: (a) => a.name,
     country: (a) => a.countryName,
     routes: (a) => a.n,
+    seats: (a) => a.seats,
   }, mem.restored?.sort ?? null);
   useEffect(() => mem.remember({ q, f, sort: apSort.sort }), [q, f, apSort.sort]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
@@ -137,6 +163,7 @@ function AirportList({ airline, db, served }: { airline: Airline; db: AirportDb;
               {apSort.th('airport', 'Airport', 'm-hide')}
               {apSort.th('country', 'Country', 'm-hide')}
               {apSort.th('routes', 'Routes', 'num m-hide')}
+              {apSort.th('seats', 'Seats a day', 'num m-hide')}
             </tr>
           </thead>
           <tbody>
@@ -156,6 +183,7 @@ function AirportList({ airline, db, served }: { airline: Airline; db: AirportDb;
                   <td className="m-hide">{a.name}</td>
                   <td className="m-hide">{a.countryName}</td>
                   <td className="num m-hide">{a.n}</td>
+                  <td className="num m-hide">{a.seats.toLocaleString()}</td>
                 </tr>
               );
             })}
