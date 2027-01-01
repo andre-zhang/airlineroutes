@@ -37,6 +37,18 @@ export const filterCount = (f: Filters) =>
 /** Filters saved before a field was added (or renamed) get its empty value. */
 export const withDefaults = (f: Partial<Filters> | undefined): Filters => ({ ...EMPTY_FILTERS, ...(f || {}) });
 
+/** A city clicked on the map: added to the Cities filter, or taken off it. */
+export const togglePlace = (f: Filters, code: string): Filters => ({
+  ...f,
+  places: f.places.includes(code) ? f.places.filter((c) => c !== code) : [...f.places, code],
+});
+
+/** Adds a city to the Cities filter (for saves from before clicks went there). */
+export const withPlace = (f: Filters, code: string | null | undefined): Filters => (code && !f.places.includes(code) ? { ...f, places: [...f.places, code] } : f);
+
+/** The one airport picked, if that is all the Cities filter holds: the map shows its routes. */
+export const singleAirport = (f: Filters, db: AirportDb): string | null => (f.places.length === 1 && db.byCode.has(f.places[0]) ? f.places[0] : null);
+
 /** The airports picked, with a metro standing for each of its airports. */
 export function placeAirports(f: Filters, db: AirportDb): string[] {
   return f.places.flatMap((c) => metro(c, db)?.airports || [c]);

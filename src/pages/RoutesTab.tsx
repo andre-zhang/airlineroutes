@@ -5,7 +5,7 @@ import type { AirportDb } from '../lib/airports';
 import type { Airline, CabinKind, Per, Route } from '../lib/types';
 import type { Update } from './AirlinePage';
 import { RouteMap } from '../components/RouteMap';
-import { FilterFields, filterCount, matchesFilters, SortField, withDefaults, type Filters } from '../components/RouteFilters';
+import { EMPTY_FILTERS, FilterFields, filterCount, matchesFilters, placeAirports, singleAirport, SortField, togglePlace, withDefaults, withPlace, type Filters } from '../components/RouteFilters';
 import { CABIN_LABEL } from '../lib/cabins';
 import { sortRows } from '../lib/useSort';
 import { planCopy } from '../lib/copyRoutes';
@@ -19,7 +19,7 @@ import {
   aircraftMix, formatMonths, formatService, makeService, newRoute, routeKey, routeStats, uid,
   weeklyFlights, weeklySeats, type RouteStats,
 } from '../lib/schedule';
-import { linkHandler } from '../router';
+import { depth, linkHandler } from '../router';
 import type { Season, Units } from '../lib/types';
 
 // The schedule is only needed once a route is opened, so its code loads then.
@@ -78,10 +78,10 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
   });
   // Back to this page restores the list as it was (filters, sort, rows loaded, scroll).
   const mem = usePageMemory<{ filter?: string; f: Filters; sort: { key: SortKey; dir: 1 | -1 }; focus: string | null; shown: number }>('routes');
-  const [focus, setFocus] = useState<string | null>(mem.restored?.focus ?? null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   // The search used to sit outside the filters (filter).
-  const [f, setF] = useState<Filters>(() => withDefaults({ q: mem.restored?.filter ?? '', ...mem.restored?.f }));
+  // A city clicked on the map is a Cities filter (older saves kept it apart, as focus).
+  const [f, setF] = useState<Filters>(() => withPlace(withDefaults({ q: mem.restored?.filter ?? '', ...mem.restored?.f }), mem.restored?.focus));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const nFilters = filterCount(f);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>(mem.restored?.sort ?? { key: 'added', dir: -1 });
@@ -93,11 +93,20 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
   const [copySheet, setCopySheet] = useState(false); // phones: the preview sheet is open
   const copyingRef = useRef(false);
   copyingRef.current = copying;
+  // A route opened from another page (a flight, an airport, the map): closing it
+  // goes back there. One opened here (routeHere, kept in the history entry so Back
+  // to this page knows) just closes.
+  const [cameFor, setCameFor] = useState<string | null>(() => (selectedId && depth() > 0 && !history.state?.routeHere ? selectedId : null));
+  const closeRoute = () => {
+    if (cameFor && cameFor === selectedId && depth() > 0) history.back();
+    else setSelectedId(null);
+  };
   // Keep the open route in the address, so Back from a page it links to reopens it.
   useEffect(() => {
     const want = location.pathname + (selectedId ? `?route=${selectedId}` : '');
-    if (location.pathname + location.search !== want) history.replaceState(history.state, '', want);
-  }, [selectedId]);
+    const here = !cameFor;
+    if (location.pathname + location.search !== want || !!history.state?.routeHere !== here) history.replaceState({ ...history.state, routeHere: here }, '', want);
+  }, [selectedId, cameFor]);
 
   const stats = useMemo(() => {
     const m = new Map<string, RouteStats | null>();
@@ -114,7 +123,6 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
 
   const sortedRows = useMemo(() => {
     let list = airline.routes.map((r, i) => ({ r, i }));
-    if (focus) list = list.filter(({ r }) => r.from === focus || r.to === focus);
     if (nFilters) list = list.filter(({ r }) => matchesFilters(r, f, airline, db));
     const val = ({ r, i }: { r: Route; i: number }): number | string => {
       switch (sort.key) {
@@ -130,11 +138,11 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
       }
     };
     return sortRows(list, val, sort.dir);
-  }, [airline, f, nFilters, focus, sort, stats, db]);
+  }, [airline, f, nFilters, sort, stats, db]);
 
   // Editing a route doesn't move it: the order is set when you sort, filter or
   // focus, and kept through edits. New routes go to the top.
-  const orderKey = `${JSON.stringify(f)}|${focus}|${sort.key}|${sort.dir}`;
+  const orderKey = `${JSON.stringify(f)}|${sort.key}|${sort.dir}`;
   const frozen = useRef<{ key: string; ids: string[] } | null>(null);
   const rows = useMemo(() => {
     const key = orderKey;
@@ -152,8 +160,8 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
   }, [sortedRows, orderKey]);
 
   const selIndex = selectedId ? rows.findIndex(({ r }) => r.id === selectedId) + 1 : 0;
-  const rowLimit = useRowLimit(rows.length, `${JSON.stringify(f)}|${focus}|${sort.key}|${sort.dir}`, selIndex, mem.restored?.shown);
-  useEffect(() => mem.remember({ f, sort, focus, shown: rowLimit.shown }), [f, sort, focus, rowLimit.shown]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rowLimit = useRowLimit(rows.length, `${JSON.stringify(f)}|${sort.key}|${sort.dir}`, selIndex, mem.restored?.shown);
+  useEffect(() => mem.remember({ f, sort, focus: null, shown: rowLimit.shown }), [f, sort, rowLimit.shown]); // eslint-disable-line react-hooks/exhaustive-deps
 
 
   const totals = useMemo(() => {
@@ -206,6 +214,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
   const mapRoutes = useMemo(() => airline.routes.map((route) => ({ route, services: [route.base] })), [airline.routes]);
 
   const select = (id: string | null) => {
+    setCameFor(null);
     setChecked(new Set());
     setSelectedId(id);
     if (id) requestAnimationFrame(() => document.getElementById(`route-${id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
@@ -242,8 +251,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
           update((a) => ({ ...a, routes: [...a.routes, ...made] }));
           endCopy();
           // Show the new routes, ticked, so they can be adjusted together.
-          setF((x) => ({ ...x, q: '' }));
-          setFocus(origin);
+          setF({ ...EMPTY_FILTERS, places: [origin] });
           setChecked(new Set(made.map((r) => r.id)));
         }}
       />
@@ -261,7 +269,7 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
         existing={existing}
         onChange={(fn) => setRoute(selected.id, fn)}
         onDelete={() => deleteRoutes(new Set([selected.id]))}
-        onClose={() => setSelectedId(null)}
+        onClose={closeRoute}
       />
     );
   } else {
@@ -299,10 +307,10 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
           color={airline.color}
           units={airline.units}
           selectedId={selectedId}
-          focusAirport={focus}
+          focusAirport={singleAirport(f, db)}
+          highlightAirports={placeAirports(f, db)}
           onSelectRoute={select}
-          onAirportClick={(iata) => setFocus((f) => (f === iata ? null : iata))}
-          onBackgroundClick={() => setFocus(null)}
+          onAirportClick={(iata) => setF((x) => togglePlace(x, iata))}
           fitKey={airportsKey}
           className="map-edit"
         />
@@ -332,16 +340,6 @@ export function RoutesTab({ airline, db, update }: { airline: Airline; db: Airpo
             <button type="button" className={copying ? 'primary' : ''} aria-pressed={copying} onClick={() => (copying ? endCopy() : startCopy())}>
               Copy routes
             </button>
-            {focus && (
-              <span className="chip">
-                <AirportLink slug={airline.slug} code={focus}>
-                  <b className="mono">{focus}</b> {db.byCode.get(focus)?.city}
-                </AirportLink>
-                <button className="link" aria-label="Clear airport" onClick={() => setFocus(null)}>
-                  ×
-                </button>
-              </span>
-            )}
             <span className="stat-chips">
               <span><b>{airline.routes.length}</b> routes</span>
               <span><b>{totals.airports}</b> airports</span>

@@ -400,12 +400,18 @@ await check('map: labels only on hover; clicking a city highlights its routes', 
   assert.equal(await page.locator('.map .arc.focus').count(), 2); // MAN-DUB, MAN-ORD
   assert.equal(await page.locator('.map .arc.dim').count(), 9);
   assert.equal(await routeCount(), 2);
-  await page.locator('.chip', { hasText: 'MAN' }).waitFor();
+  // A clicked city is a Cities filter, as if picked in the Filters menu.
+  await page.getByRole('button', { name: 'Filters 1' }).click();
+  await page.locator('.filters .chip', { hasText: 'MAN' }).waitFor();
+  await page.getByRole('button', { name: 'Done' }).click();
   await shot('focus');
   await man.dispatchEvent('click', { bubbles: true }); // click again clears
   assert.equal(await page.locator('.map .arc.dim').count(), 0);
+  assert.equal(await routeCount(), 11);
   await man.dispatchEvent('click', { bubbles: true });
-  await page.getByRole('button', { name: 'Clear airport' }).click();
+  await page.getByRole('button', { name: 'Filters 1' }).click();
+  await page.getByRole('button', { name: 'Remove Cities MAN' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
   assert.equal(await routeCount(), 11);
 });
 
@@ -615,6 +621,19 @@ await check('departure board, arrivals and flight page', async () => {
   await page.locator('.editor-panel .panel-title', { hasText: 'LHR ⇄ JFK' }).waitFor();
   await page.getByRole('link', { name: 'Back' }).first().click();
   await page.waitForURL(`${BASE}/northwind-air/flight/2`);
+  // Closing a route opened from another page goes back to that page; one opened
+  // on the routes page just closes.
+  await page.getByRole('link', { name: 'Edit schedule' }).click();
+  await page.locator('.editor-panel .panel-title', { hasText: 'LHR ⇄ JFK' }).waitFor();
+  await page.getByRole('button', { name: 'Close editor' }).click();
+  await page.waitForURL(`${BASE}/northwind-air/flight/2`);
+  await page.getByRole('link', { name: 'Edit schedule' }).click();
+  await page.locator('.editor-panel .panel-title', { hasText: 'LHR ⇄ JFK' }).waitFor();
+  await page.locator('tr.route-row', { hasText: 'LHR ⇄ CDG' }).locator('td.strong').click();
+  await page.locator('.editor-panel .panel-title', { hasText: 'LHR ⇄ CDG' }).waitFor();
+  await page.getByRole('button', { name: 'Close editor' }).click();
+  await page.waitForURL(`${BASE}/northwind-air`);
+  await page.locator('.editor-panel .panel-title', { hasText: 'New route' }).waitFor();
   // A page opened directly has nowhere to go back to, so Back goes up.
   await page.goto(`${BASE}/northwind-air/airports/MAN`);
   await page.locator('.airport-page > p a', { hasText: 'Back' }).click();
@@ -871,8 +890,10 @@ await check('view mode: clicking airport highlights its routes', async () => {
   await page.locator('.map .ap[data-iata=MAN] .ap-hit').dispatchEvent('click', { bubbles: true });
   assert.equal(await page.locator('.map .arc.focus').count(), 2);
   assert.equal(await page.locator('.view-list tbody tr').count(), 2);
-  await page.getByRole('button', { name: 'Clear airport' }).click();
+  assert.equal(await page.locator('.filters .chip', { hasText: 'MAN' }).count(), 1); // in the Cities filter
+  await page.locator('.map .ap[data-iata=MAN] .ap-hit').dispatchEvent('click', { bubbles: true });
   assert.equal(await page.locator('.view-list tbody tr').count(), 11);
+  assert.equal(await page.locator('.filters .chip').count(), 0);
 });
 
 await check('airports: rename, links both ways', async () => {
@@ -951,7 +972,9 @@ await check('copy routes to another origin', async () => {
   await page.keyboard.press('Control+z');
   await saved();
   assert.equal((await api('northwind-air')).routes.length, before.routes.length);
-  await page.getByRole('button', { name: 'Clear airport' }).click();
+  await page.getByRole('button', { name: 'Filters 1' }).click(); // the new origin was shown as a Cities filter
+  await page.getByRole('button', { name: 'Remove Cities MAN' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
 });
 
 await check('tables: every column sorts', async () => {
